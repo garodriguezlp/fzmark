@@ -100,14 +100,20 @@ class PlatformLaunchTest {
         new Recorder(), env(), text -> false).copy("x"));
   }
 
+  private Path fakeExecutable(Path bin, String name, OperatingSystem os) throws IOException {
+    Path executable = Files.createFile(bin.resolve(os == OperatingSystem.WINDOWS ? name + ".exe" : name));
+    executable.toFile().setExecutable(true);
+    return executable;
+  }
+
   @Test
   void editorResolvesFromPathAndAppendsTheFile() throws Exception {
+    OperatingSystem os = OperatingSystem.current();
     Path bin = Files.createDirectories(dir.resolve("bin"));
-    Path code = Files.createFile(bin.resolve("code"));
-    code.toFile().setExecutable(true);
+    Path code = fakeExecutable(bin, "code", os);
     Path file = dir.resolve("bookmarks.json");
     SystemEditorLauncher launcher = new SystemEditorLauncher(
-        new EditorCommand("code", List.of("--wait"), false), file, OperatingSystem.OTHER,
+        new EditorCommand("code", List.of("--wait"), false), file, os,
         env("PATH", bin.toString()), new Recorder());
     assertEquals(List.of(code.toAbsolutePath().toString(), "--wait", file.toString()),
         launcher.plan().argv());
@@ -159,12 +165,12 @@ class PlatformLaunchTest {
 
   @Test
   void terminalEditorsRunInTheForeground() throws Exception {
+    OperatingSystem os = OperatingSystem.current();
     Path bin = Files.createDirectories(dir.resolve("bin"));
-    Path vim = Files.createFile(bin.resolve("vim"));
-    vim.toFile().setExecutable(true);
+    fakeExecutable(bin, "vim", os);
     Recorder recorder = new Recorder();
     SystemEditorLauncher launcher = new SystemEditorLauncher(
-        new EditorCommand("vim", List.of(), true), dir.resolve("b.json"), OperatingSystem.OTHER,
+        new EditorCommand("vim", List.of(), true), dir.resolve("b.json"), os,
         env("PATH", bin.toString()), recorder);
     assertTrue(launcher.usesTerminal());
     launcher.open();
