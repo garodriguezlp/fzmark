@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Verify (unit, architecture, alignment, and JBang/Maven launch tests)
+        run: mvn -B verify
+
+  # Every functional change merged to main publishes a patch release. The version is stamped
+  # into pom.xml and Fzmark.VERSION (kept aligned by DependencyAlignmentTest) so the running
+  # app can compare itself with the latest GitHub release. Pushes made with GITHUB_TOKEN do
+  # not trigger new workflow runs, so this cannot loop. Include "[skip release]" in the head
+  # commit message to publish nothing; release commits and docs-only pushes are skipped.
+  release:
+    needs: verify
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && !contains(github.event.head_commit.message, '[skip release]')
+      && !startsWith(github.event.head_commit.message, 'Release v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Skip docs-only changes
+        id: changes
+        run: |
+          before='${{ github.event.before }}'
+          if git cat-file -e "$before^{commit}" 2>/dev/null \
+              && ! git diff --name-only "$before" HEAD | grep -qvE '^(docs/|README\.md$|AGENTS\.md$|\.github/copilot-instructions\.md$)'; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Compute next version
+        if: steps.changes.outputs.release == 'true'
+        id: version
+        run: |
+          latest=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n1)
+          if [ -z "$latest" ]; then
+            current=$(grep -m1 -oP '(?<=<version>)[^<]+' pom.xml)
+            next=${current%-SNAPSHOT}
+          else
+            IFS=. read -r major minor patch <<< "${latest#v}"
+            next="$major.$minor.$((patch + 1))"
+          fi
+          echo "version=$next" >> "$GITHUB_OUTPUT"
+      - name: Stamp version
+        if: steps.changes.outputs.release == 'true'
+        run: |
+          v='${{ steps.version.outputs.version }}'
+          sed -i "0,/<version>[^<]*<\/version>/s//<version>$v<\/version>/" pom.xml
+          sed -i "s/static final String VERSION = \"[^\"]*\"/static final String VERSION = \"$v\"/" \
+            src/main/java/fzmark/Fzmark.java
+          git diff --stat
+      - name: Commit, tag, and publish release
+        if: steps.changes.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v='${{ steps.version.outputs.version }}'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -am "Release v$v"
+          git push origin HEAD:main
+          gh release create "v$v" --target "$(git rev-parse HEAD)" --title "v$v" --generate-notes

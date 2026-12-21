@@ -16,11 +16,11 @@ Match all of the URL as ordinary text: scheme, hostname, port, path, query keys 
 
 Every nonempty whitespace-delimited query term must match at least one searchable field; terms may match different fields for the same bookmark (AND across terms, OR across URL/name/individual tags). Search case-insensitively using a stable locale normalization. Do not require a query prefix or field designation. Match each term within a field or individual tag rather than accidentally bridging unrelated metadata. Keep original positions for highlighting.
 
-A fuzzy term matches consecutive or ordered nonconsecutive characters. Prefer exact matches, prefixes, contiguous substrings and compact subsequences, and penalize excessive gaps using identical criteria regardless of field.
+A term matches only as one contiguous run of characters (case- and accent-insensitive) anywhere in the URL, name or a single tag. Scattered characters never match, so `jen` does not match `Java ... /index.html`. Prefer exact matches, then prefixes, then substrings, favoring word-boundary starts and earlier positions, using identical criteria regardless of field.
 
 | Query | Illustrative intent |
 | --- | --- |
-| `portal` / `prtl` | Host within any matching URL, or matching name/tag |
+| `portal` | Host within any matching URL, or matching name/tag |
 | `architecture` | Any URL, name or tag containing or fuzzy-matching the term |
 | `work reference` | Both terms occur somewhere across URL, name or tags |
 | `v2 summary` | Match variant in complete URL, even if it is hidden by abbreviation |
@@ -29,12 +29,12 @@ A fuzzy term matches consecutive or ordered nonconsecutive characters. Prefer ex
 | `?view=summary` | Match literal URL query text |
 | `#section` | Match literal fragment text |
 
-Fuzzy subsequence results are not typo correction. Implement an explicitly specified matcher and measure its behavior; avoid calling it identical to fzf unless equivalence is verified. A library/matcher choice should be based on a proof of concept covering long, similar strings and many tags.
+Matching is deliberately literal: no subsequence matching and no typo correction. Subsequence matching was removed because it produced unexplainable matches (for example `jen` matching unrelated URLs).
 
 ### Scoring and sorting
 
-- Use the same exact/prefix/substring/compact-subsequence scoring criteria independently for URL, name, and each tag. No fixed field preference or domain-specific scoring. For each query term use the best score among matching fields; aggregate across terms without rewarding a bookmark merely for having more tags or more copies of the same text.
-- Avoid spurious long-string scores by penalizing gaps using generic matching rules. Do not exclude a valid match because a URL or tag was truncated in the catalog.
+- Use the same exact/prefix/substring scoring criteria independently for URL, name, and each tag. No fixed field preference or domain-specific scoring. For each query term use the best score among matching fields; aggregate across terms without rewarding a bookmark merely for having more tags or more copies of the same text.
+- Avoid spurious long-string scores by penalizing late starts using generic matching rules. Do not exclude a valid match because a URL or tag was truncated in the catalog.
 - Return match information (field + positions), not only boolean or score, to support highlight projection.
 - Default host sort keeps groups predictable. User can explicitly select host, full URL, name, all tags, or relevance order (see [Sorting and host grouping](ux.md#sorting-and-host-grouping)); sorting uses complete original values and the same model in TUI/CLI.
 - Empty query shows all bookmarks in the active sort order (host order when relevance is selected).

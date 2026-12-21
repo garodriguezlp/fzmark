@@ -19,8 +19,7 @@ import java.util.function.Function;
  * &gt; {@code code}. Editor arguments: {@code --editor-arg} &gt; {@code editor.args} &gt; none.
  * {@code editor.terminal} applies only while the configured command is the one in use.
  */
-public record FzmarkConfig(Path bookmarkFile, Path settingsFile, EditorCommand editor,
-    boolean exitOnOpen) {
+public record FzmarkConfig(Path bookmarkFile, Path settingsFile, EditorCommand editor) {
   public static final String EDITOR_VARIABLE = "FZMARK_EDITOR";
   public static final String FILE_VARIABLE = "FZMARK_FILE";
 
@@ -81,6 +80,6 @@ public record FzmarkConfig(Path bookmarkFile, Path settingsFile, EditorCommand e
     boolean terminal = settings.terminal()
         && settings.command().map(executable::equals).orElse(false);
     return new FzmarkConfig(bookmarkFile, settingsFile,
-        new EditorCommand(executable, args, terminal), options.exitOnOpen());
+        new EditorCommand(executable, args, terminal));
   }
 }

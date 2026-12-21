@@ -24,8 +24,8 @@ public final class FzmarkTui extends ToolkitApp {
   private final BookmarkController controller;
   private final Shell shell;
 
-  public FzmarkTui(BookmarkService service, String initialQuery, boolean exitOnOpen) {
-    this.controller = new BookmarkController(service, initialQuery, exitOnOpen, storeWorker,
+  public FzmarkTui(BookmarkService service, String initialQuery) {
+    this.controller = new BookmarkController(service, initialQuery, storeWorker,
         platformWorker);
     this.shell = new Shell(controller.catalogPage(), storeWorker,
         this::dispatch, this::quit);

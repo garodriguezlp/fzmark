@@ -40,10 +40,13 @@ class SearchIndexTest {
   }
 
   @Test
-  void matchesSubsequencesCaseInsensitively() {
+  void matchesContiguousTermsCaseInsensitivelyAndRejectsScatteredCharacters() {
     SearchIndex index = SearchIndex.of(List.of(
         bookmark("https://portal.example.com/resources/teams/engineering", "")));
-    assertEquals(1, index.search("PRTLENG", SortMode.HOST).size());
+    assertEquals(1, index.search("ENGINEER", SortMode.HOST).size());
+    assertEquals(1, index.search("example.com/res", SortMode.HOST).size());
+    assertTrue(index.search("PRTLENG", SortMode.HOST).isEmpty());
+    assertTrue(index.search("jen", SortMode.HOST).isEmpty());
   }
 
   @Test

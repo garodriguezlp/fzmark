@@ -37,10 +37,6 @@ final class RootCommand implements Callable<Integer> {
           + "config.json editor.args.")
   List<String> editorArgs = new ArrayList<>();
 
-  @Option(names = "--exit-on-open", scope = ScopeType.INHERIT,
-      description = "Close the interactive catalog after opening a bookmark.")
-  boolean exitOnOpen;
-
   private final CliEnvironment.Factory factory;
   private CliEnvironment environment;
 
@@ -56,7 +52,7 @@ final class RootCommand implements Callable<Integer> {
   CliEnvironment environment() throws CliEnvironment.ConfigurationException {
     if (environment == null) {
       environment = factory.create(new CliOptions(Optional.ofNullable(file),
-          Optional.ofNullable(editor), editorArgs == null ? List.of() : editorArgs, exitOnOpen));
+          Optional.ofNullable(editor), editorArgs == null ? List.of() : editorArgs));
     }
     return environment;
   }

@@ -27,7 +27,7 @@ Illustrative layout; exact terminal styling to be validated in implementation:
  architecture/v2
  Tags: docs · work · reference · architecture · learning
 
- Enter Open  Ctrl+L Info  Ctrl+Y Copy  Ctrl+N Add  / Commands
+ Enter Open+quit  Ctrl+O Open  Ctrl+L Info  Ctrl+Y Copy  Ctrl+N Add  / Commands
 ```
 
 Examples use synthetic URLs only; the same catalog behavior applies to all web destinations. No real bookmarks are included in the repository.
@@ -110,7 +110,7 @@ The compact preview may cap the number of visible lines, but the dedicated detai
            reference/architecture/v2
  Tags      docs, work, reference, architecture, learning
 
- Enter / Ctrl+O Open  Ctrl+Y Copy URL  Ctrl+E Edit  Esc Back
+ Enter Open+quit  Ctrl+O Open  Ctrl+Y Copy URL  Ctrl+E Edit  Esc Back
 ```
 
 Wrap the original value at terminal width for display only, including long strings with no convenient separators. The page is vertically scrollable, all tags are visible, and copying/opening always uses the full original value. Wrapping never inserts line breaks into the stored URL or clipboard. The URL field in the editor must support long pastes, Home/End, horizontal scrolling or display-only wrapping, and cursor movement without data loss.
@@ -195,6 +195,6 @@ Use the normal quoting syntax of the caller's shell for URLs containing query de
 - `edit-file` mirrors `/json`.
 - `validate` returns nonzero for parse/validation errors; identifies offending entry/field without dumping sensitive URLs.
 - Errors go to stderr for CLI commands only; conventional exit codes; do not corrupt JSON stdout.
-- Optional `--exit-on-open` closes the TUI after a successful open; default keeps it running.
+- In the TUI, Enter opens and exits; `/open` and Ctrl+O open and stay. A failed launch never exits.
 
 A future `fzmark import` / export may support browser bookmark HTML and other managers. Do not automatically import all private browser data.

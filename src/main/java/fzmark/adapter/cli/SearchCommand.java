@@ -9,7 +9,7 @@ import picocli.CommandLine.Parameters;
 import picocli.CommandLine.ParentCommand;
 
 @Command(name = "search",
-    description = "Fuzzy-search URLs, names and tags; every term must match.")
+    description = "Search URLs, names and tags; every term must occur contiguously in one.")
 final class SearchCommand implements Callable<Integer> {
   @ParentCommand RootCommand root;
 
