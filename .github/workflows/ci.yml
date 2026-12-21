@@ -85,6 +85,8 @@ jobs:
           v='${{ steps.version.outputs.version }}'
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -am "Release v$v"
-          git push origin HEAD:main
+          if ! git diff --quiet; then
+            git commit -am "Release v$v"
+            git push origin HEAD:main
+          fi
           gh release create "v$v" --target "$(git rev-parse HEAD)" --title "v$v" --generate-notes
