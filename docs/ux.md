@@ -16,11 +16,11 @@ Illustrative layout; exact terminal styling to be validated in implementation:
  fzmark                                        4/7 bookmarks   Sort: host
  Filter > portal reference
 
- HOST                  NAME / URL                                             TAGS
- portal.example.com    Architecture    /resources/…/architecture/v1             docs work
->portal.example.com    Architecture    /resources/…/architecture/v2             docs work +3
- portal.example.com    /resources/…/architecture/v2?view=summary                 reference
- portal.example.com    /reference/…/a4f8d19b                                    reference archive
+ NAME                          HOST                  TAGS
+ Architecture                  portal.example.com    docs work
+>Architecture                  portal.example.com    docs work +3
+ /resources/…/v2?view=summary  portal.example.com    reference
+ /reference/…/a4f8d19b         portal.example.com    reference archive
 
  Selected: Architecture
  https://portal.example.com/resources/teams/engineering/shared/reference/
