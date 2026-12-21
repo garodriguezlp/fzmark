@@ -1,6 +1,7 @@
 package fzmark.adapter.tui.shell;
 
 import static dev.tamboui.toolkit.Toolkit.column;
+import static dev.tamboui.toolkit.Toolkit.panel;
 import static dev.tamboui.toolkit.Toolkit.richText;
 import static dev.tamboui.toolkit.Toolkit.text;
 
@@ -49,18 +50,35 @@ public final class ShellView {
     Page page = shell.activePage();
     List<Element> rows = new ArrayList<>();
     rows.add(richText(Text.from(header(page, width))).length(1));
+    int chrome = 1;
+    if (shell.updateNotice() != null) {
+      boolean compact = height < 16;
+      Element notice = updateBanner(shell.updateNotice(), width, compact);
+      rows.add(notice);
+      chrome += compact ? 1 : 3;
+    }
     Element inputLine = inputLine(shell, page, width);
     if (inputLine != null) {
       rows.add(inputLine);
+      chrome += 1;
     }
     List<Element> suggestions = suggestions(shell, width);
-    int chrome = rows.size() + suggestions.size() + 2;
+    chrome += suggestions.size() + 2;
     int bodyHeight = Math.max(0, height - chrome);
     rows.add(page.render(width, bodyHeight).length(bodyHeight));
     rows.addAll(suggestions);
     rows.add(statusLine(shell, width).length(1));
     rows.add(richText(Text.from(fit(" " + hints(shell, page), width, DIM))).length(1));
     return column(rows.toArray(Element[]::new));
+  }
+
+  private static Element updateBanner(String message, int width, boolean compact) {
+    Style badge = Style.create().fg(Color.BRIGHT_WHITE).bg(Color.indexed(22)).bold();
+    int innerWidth = Math.max(0, compact ? width : width - 2);
+    StyledElement<?> notice = richText(Text.from(
+        fit(" \u2605 " + message + " \u2605 ", innerWidth, badge)));
+    return compact ? notice.length(1)
+        : panel(notice).rounded().borderColor(Color.LIGHT_GREEN).length(3);
   }
 
   private static dev.tamboui.text.Line header(Page page, int width) {

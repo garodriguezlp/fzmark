@@ -19,9 +19,11 @@ import java.util.function.Function;
  * &gt; {@code code}. Editor arguments: {@code --editor-arg} &gt; {@code editor.args} &gt; none.
  * {@code editor.terminal} applies only while the configured command is the one in use.
  */
-public record FzmarkConfig(Path bookmarkFile, Path settingsFile, EditorCommand editor) {
+public record FzmarkConfig(Path bookmarkFile, Path settingsFile, EditorCommand editor,
+    boolean updateCheck) {
   public static final String EDITOR_VARIABLE = "FZMARK_EDITOR";
   public static final String FILE_VARIABLE = "FZMARK_FILE";
+  public static final String UPDATE_CHECK_VARIABLE = "FZMARK_UPDATE_CHECK";
 
   public FzmarkConfig {
     Objects.requireNonNull(bookmarkFile);
@@ -79,7 +81,20 @@ public record FzmarkConfig(Path bookmarkFile, Path settingsFile, EditorCommand e
         : settings.args().orElse(List.of());
     boolean terminal = settings.terminal()
         && settings.command().map(executable::equals).orElse(false);
+    boolean updateCheck = updateCheck(options, environment);
     return new FzmarkConfig(bookmarkFile, settingsFile,
-        new EditorCommand(executable, args, terminal));
+        new EditorCommand(executable, args, terminal), updateCheck);
+  }
+
+  /** {@code --[no-]update-check} > {@code FZMARK_UPDATE_CHECK} > {@code true}. */
+  private static boolean updateCheck(CliOptions options, Function<String, String> environment) {
+    if (options.updateCheck().isPresent()) {
+      return options.updateCheck().get();
+    }
+    String fromEnvironment = environment.apply(UPDATE_CHECK_VARIABLE);
+    if (fromEnvironment == null || fromEnvironment.isBlank()) {
+      return true;
+    }
+    return Boolean.parseBoolean(fromEnvironment.strip());
   }
 }

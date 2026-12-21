@@ -185,4 +185,36 @@ class FzmarkCliTest {
     assertEquals(0, run("--version"));
     assertTrue(out.contains("9.9.9"));
   }
+
+  @Test
+  void updateCheckCanBeDisabledByEnvironmentAndOverriddenByFlag() throws Exception {
+    var envOff = java.util.Map.of(fzmark.config.FzmarkConfig.UPDATE_CHECK_VARIABLE, "false");
+    java.util.List<java.util.Optional<Boolean>> seen = new ArrayList<>();
+    CliEnvironment.Factory factory = options -> {
+      seen.add(options.updateCheck());
+      var config = fzmark.config.FzmarkConfig.resolve(options, envOff::get, dir.toString());
+      assertEquals(options.updateCheck().orElse(false), config.updateCheck());
+      return new CliEnvironment() {
+        @Override
+        public BookmarkService bookmarks() {
+          throw new AssertionError("unused");
+        }
+
+        @Override
+        public int launchTui(String initialQuery) {
+          return 0;
+        }
+
+        @Override
+        public boolean interactive() {
+          return false;
+        }
+      };
+    };
+    assertEquals(0, FzmarkCli.commandLine("1.0.0", factory).execute());
+    assertEquals(0, FzmarkCli.commandLine("1.0.0", factory).execute("--update-check"));
+    assertEquals(0, FzmarkCli.commandLine("1.0.0", factory).execute("--no-update-check"));
+    assertEquals(List.of(java.util.Optional.empty(), java.util.Optional.of(true),
+        java.util.Optional.of(false)), seen);
+  }
 }

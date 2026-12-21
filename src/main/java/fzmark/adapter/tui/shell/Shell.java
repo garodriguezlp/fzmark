@@ -32,6 +32,8 @@ public final class Shell {
   private int suggestionIndex;
   private Confirmation confirmation;
   private Status status;
+  private String updateNotice;
+  private final List<String> quitNotices = new ArrayList<>();
   private boolean quitRequested;
 
   public Shell(Page root, Executor worker, Consumer<Runnable> dispatch, Runnable quitAction) {
@@ -249,6 +251,20 @@ public final class Shell {
 
   public void clearStatus() {
     status = null;
+  }
+
+  /** Shows a persistent header notice and repeats it after the UI closes. */
+  public void showUpdateAvailable(String message) {
+    updateNotice = Objects.requireNonNull(message);
+    quitNotices.add(message);
+  }
+
+  public String updateNotice() {
+    return updateNotice;
+  }
+
+  public List<String> quitNotices() {
+    return List.copyOf(quitNotices);
   }
 
   // ---- quit and background work ----
