@@ -22,28 +22,39 @@ final class RowLayout {
   static final int MIN_WIDTH = 24;
   static final String MARKER = "> ";
   private static final int GAP = 2;
+  private static final int MAX_NAME_WIDTH = 50;
 
   private final int width;
+  private final int nameWidth;
   private final int hostWidth;
   private final int tagsWidth;
 
-  private RowLayout(int width, int hostWidth, int tagsWidth) {
+  private RowLayout(int width, int nameWidth, int hostWidth, int tagsWidth) {
     this.width = width;
+    this.nameWidth = nameWidth;
     this.hostWidth = hostWidth;
     this.tagsWidth = tagsWidth;
   }
 
   static RowLayout forWidth(int width) {
+    int host;
+    int tags;
     if (width >= 120) {
-      return new RowLayout(width, 28, 30);
+      host = 28;
+      tags = 30;
+    } else if (width >= 80) {
+      host = 24;
+      tags = 20;
+    } else if (width >= 50) {
+      host = 20;
+      tags = 0;
+    } else {
+      host = 0;
+      tags = 0;
     }
-    if (width >= 80) {
-      return new RowLayout(width, 22, 18);
-    }
-    if (width >= 50) {
-      return new RowLayout(width, 18, 0);
-    }
-    return new RowLayout(width, 0, 0);
+    int used = MARKER.length() + (host > 0 ? GAP + host : 0) + (tags > 0 ? GAP + tags : 0);
+    int name = Math.max(1, Math.min(MAX_NAME_WIDTH, width - used));
+    return new RowLayout(width, name, host, tags);
   }
 
   boolean showsHost() {
@@ -54,20 +65,26 @@ final class RowLayout {
     return tagsWidth > 0;
   }
 
-  int mainWidth() {
-    int used = MARKER.length() + (showsHost() ? hostWidth + GAP : 0)
-        + (showsTags() ? tagsWidth + GAP : 0);
-    return Math.max(1, width - used);
+  int nameWidth() {
+    return nameWidth;
+  }
+
+  int hostWidth() {
+    return hostWidth;
+  }
+
+  int tagsWidth() {
+    return tagsWidth;
   }
 
   Line header() {
     SpanBuilder spans = new SpanBuilder().raw(" ".repeat(MARKER.length()), Styles.PLAIN);
+    spans.raw("NAME", Styles.DIM);
     if (showsHost()) {
-      spans.raw("HOST", Styles.DIM).padTo(MARKER.length() + hostWidth + GAP, Styles.PLAIN);
+      spans.padTo(hostColumnStart(), Styles.PLAIN).raw("HOST", Styles.DIM);
     }
-    spans.raw(showsHost() ? "NAME / PATH" : "NAME / URL", Styles.DIM);
     if (showsTags()) {
-      spans.padTo(width - tagsWidth, Styles.PLAIN).raw("TAGS", Styles.DIM);
+      spans.padTo(tagsColumnStart(), Styles.PLAIN).raw("TAGS", Styles.DIM);
     }
     return spans.line();
   }
@@ -78,46 +95,44 @@ final class RowLayout {
     Style base = selected ? Styles.selected(Styles.PLAIN) : Styles.PLAIN;
     SpanBuilder spans = new SpanBuilder()
         .raw(selected ? MARKER : " ".repeat(MARKER.length()), selected ? Styles.ACCENT : base);
-    int pathStart = 0;
+    appendName(spans, result, base);
     if (showsHost()) {
       int hostStart = authorityStart(url);
-      pathStart = WebUrl.afterAuthorityOffset(url);
+      int pathStart = WebUrl.afterAuthorityOffset(url);
       Style hostStyle = selected ? Styles.selected(Styles.HOST) : Styles.HOST;
+      spans.padTo(hostColumnStart(), base);
       spans.pieces(url, DisplayText.middle(url, hostStart, pathStart, hostWidth),
           offset -> highlights.isMatched(FieldRef.URL, offset), hostStyle, Styles.MATCH);
-      spans.padTo(MARKER.length() + hostWidth + GAP, base);
     }
-    int mainStart = spans.width();
-    appendMain(spans, result, pathStart, base);
     if (showsTags()) {
-      spans.padTo(mainStart + mainWidth() + GAP, base);
+      spans.padTo(tagsColumnStart(), base);
       appendTags(spans, result);
     }
     return spans.line();
   }
 
-  private void appendMain(SpanBuilder spans, SearchResult result, int pathStart, Style base) {
-    String url = result.bookmark().url();
+  private int hostColumnStart() {
+    return MARKER.length() + nameWidth + GAP;
+  }
+
+  private int tagsColumnStart() {
+    return MARKER.length() + nameWidth + (showsHost() ? GAP + hostWidth : 0) + GAP;
+  }
+
+  private void appendName(SpanBuilder spans, SearchResult result, Style base) {
     Highlights highlights = result.highlights();
-    int available = mainWidth();
-    int urlCells = DisplayText.width(url, pathStart, url.length());
     if (result.bookmark().name().isPresent()) {
       String name = result.bookmark().name().get();
-      int nameCells = DisplayText.width(name);
-      int nameBudget = nameCells + GAP + urlCells <= available ? nameCells
-          : Math.min(nameCells, Math.max(1, available * 2 / 5));
-      if (urlCells == 0) {
-        nameBudget = Math.min(nameCells, available);
-      }
-      spans.pieces(name, DisplayText.end(name, 0, name.length(), nameBudget),
+      spans.pieces(name, DisplayText.end(name, 0, name.length(), nameWidth),
           offset -> highlights.isMatched(FieldRef.NAME, offset), Styles.BOLD, Styles.MATCH);
-      available -= Math.min(nameCells, nameBudget) + GAP;
-      if (available <= 0 || urlCells == 0) {
-        return;
-      }
-      spans.raw("  ", base);
+      return;
     }
-    spans.pieces(url, DisplayText.middle(url, pathStart, url.length(), available),
+    String url = result.bookmark().url();
+    int start = showsHost() ? WebUrl.afterAuthorityOffset(url) : 0;
+    if (start >= url.length()) {
+      start = 0;
+    }
+    spans.pieces(url, DisplayText.middle(url, start, url.length(), nameWidth),
         offset -> highlights.isMatched(FieldRef.URL, offset), Styles.DIM.patch(base),
         Styles.MATCH);
   }
