@@ -10,8 +10,10 @@ final class BookmarkCommands {
 
   static List<ShellCommand> create(BookmarkController controller, Shell shell) {
     return List.of(
-        new ShellCommand("open", 'o', "Open the selected URL in the browser",
+        new ShellCommand("open", 'o', "Open the selected URL in the browser and stay",
             controller::hasSelection, controller::open),
+        new ShellCommand("openall", 'g', "Open every bookmark matching the filter and stay",
+            controller::canOpenAll, controller::openAll),
         new ShellCommand("add", 'n', "Add a bookmark", controller::canAdd, controller::add),
         new ShellCommand("edit", 'e', "Edit the selected bookmark", controller::canEdit,
             controller::edit),

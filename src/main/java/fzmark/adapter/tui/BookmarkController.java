@@ -16,6 +16,7 @@ import fzmark.application.MutationResult;
 import fzmark.domain.bookmark.Bookmark;
 import fzmark.domain.bookmark.BookmarkField;
 import fzmark.domain.bookmark.BookmarkKey;
+import fzmark.domain.search.SearchResult;
 import fzmark.domain.search.SortMode;
 import java.util.List;
 import java.util.Objects;
@@ -32,17 +33,15 @@ final class BookmarkController {
   private final CatalogPage catalog;
   private final Executor storeWorker;
   private final Executor platformWorker;
-  private final boolean exitOnOpen;
   private Shell shell;
   private long loadGeneration;
 
-  BookmarkController(BookmarkService service, String initialQuery, boolean exitOnOpen,
+  BookmarkController(BookmarkService service, String initialQuery,
       Executor storeWorker, Executor platformWorker) {
     this.service = Objects.requireNonNull(service);
     this.storeWorker = Objects.requireNonNull(storeWorker);
     this.platformWorker = Objects.requireNonNull(platformWorker);
-    this.exitOnOpen = exitOnOpen;
-    this.catalog = new CatalogPage(initialQuery, this::open);
+    this.catalog = new CatalogPage(initialQuery, this::openAndQuit);
   }
 
   CatalogPage catalogPage() {
@@ -135,13 +134,41 @@ final class BookmarkController {
         () -> shell.status(StatusKind.INFO, "No bookmark selected."));
   }
 
+  /** Enter: opens the bookmark and leaves fzmark once the browser launch succeeded. */
+  void openAndQuit(Bookmark bookmark) {
+    open(bookmark, true);
+  }
+
+  /** {@code /open} and Ctrl+O: opens the bookmark and keeps fzmark running. */
   void open(Bookmark bookmark) {
+    open(bookmark, false);
+  }
+
+  private void open(Bookmark bookmark, boolean quitAfter) {
     shell.status(StatusKind.INFO, "Opening...");
     shell.runInBackground(platformWorker, () -> service.open(bookmark), result -> {
       report(result);
-      if (result.succeeded() && exitOnOpen) {
+      if (result.succeeded() && quitAfter) {
         shell.requestQuit();
       }
+    });
+  }
+
+  boolean canOpenAll() {
+    return shell.activePage() == catalog && !catalog.results().isEmpty();
+  }
+
+  /** Opens every bookmark matching the current filter, after confirming the count. */
+  void openAll() {
+    List<Bookmark> matches = catalog.results().stream().map(SearchResult::bookmark).toList();
+    if (matches.isEmpty()) {
+      shell.status(StatusKind.INFO, "No bookmarks to open.");
+      return;
+    }
+    String noun = matches.size() == 1 ? " bookmark" : " bookmarks";
+    shell.confirm("Open " + matches.size() + noun + " in the browser?", matches.size() > 10, () -> {
+      shell.status(StatusKind.INFO, "Opening...");
+      shell.runInBackground(platformWorker, () -> service.openAll(matches), this::report);
     });
   }
 
@@ -155,7 +182,7 @@ final class BookmarkController {
       if (shell.activePage() instanceof DetailsPage) {
         return;
       }
-      shell.open(new DetailsPage(bookmark, this::open));
+      shell.open(new DetailsPage(bookmark, this::openAndQuit));
     });
   }
 

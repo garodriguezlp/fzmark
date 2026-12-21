@@ -94,7 +94,7 @@ public final class SearchIndex {
           return Optional.empty();
         }
         total += best.score();
-        // Highlight every literal occurrence; scattered subsequences only where they won.
+        // Highlight every field in which the term occurs.
         if (contiguous.isEmpty()) {
           highlights.add(bestField, best.offsets());
         } else {

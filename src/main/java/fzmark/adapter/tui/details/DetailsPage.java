@@ -56,7 +56,7 @@ public final class DetailsPage implements Page {
 
   @Override
   public String hints() {
-    return "Enter/Ctrl+O open  Ctrl+Y copy URL  Ctrl+E edit  Up/Down scroll  Esc back";
+    return "Enter open+quit  Ctrl+O open  Ctrl+Y copy URL  Ctrl+E edit  Up/Down scroll  Esc back";
   }
 
   @Override

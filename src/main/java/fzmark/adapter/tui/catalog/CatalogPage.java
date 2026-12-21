@@ -188,7 +188,7 @@ public final class CatalogPage implements Page {
     if (results.isEmpty()) {
       return (filter.isEmpty() ? "" : "Esc clear  F2 commands  ") + "Ctrl+N add  Ctrl+X quit";
     }
-    return "Enter open  Ctrl+L info  Ctrl+N add  Ctrl+E edit  Ctrl+Y copy  "
+    return "Enter open+quit  Ctrl+O open  Ctrl+L info  Ctrl+N add  Ctrl+E edit  Ctrl+Y copy  "
         + (filter.isEmpty() ? "/ commands" : "F2 commands  Esc clear") + "  Ctrl+X quit";
   }
 

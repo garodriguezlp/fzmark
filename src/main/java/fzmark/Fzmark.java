@@ -139,7 +139,7 @@ public final class Fzmark {
       @Override
       public int launchTui(String initialQuery) {
         try {
-          new FzmarkTui(service, initialQuery, config.exitOnOpen()).run();
+          new FzmarkTui(service, initialQuery).run();
           return 0;
         } catch (Exception ex) {
           System.err.println("Error: the terminal UI stopped unexpectedly ("

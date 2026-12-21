@@ -102,6 +102,23 @@ public final class BookmarkService {
     }
   }
 
+  /** Opens every bookmark in order, continuing past failures, and reports the totals. */
+  public ActionResult openAll(List<Bookmark> bookmarks) {
+    int opened = 0;
+    String firstFailure = null;
+    for (Bookmark bookmark : bookmarks) {
+      ActionResult result = open(bookmark);
+      if (result.succeeded()) {
+        opened++;
+      } else if (firstFailure == null) {
+        firstFailure = result.message();
+      }
+    }
+    String summary = "Opened " + opened + " of " + bookmarks.size() + " bookmarks.";
+    return firstFailure == null ? ActionResult.done(summary)
+        : ActionResult.failed(summary + " " + firstFailure);
+  }
+
   public ActionResult copy(Bookmark bookmark) {
     try {
       clipboard.copy(bookmark.url());
