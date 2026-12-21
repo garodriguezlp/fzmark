@@ -13,7 +13,7 @@ fzmark is a terminal-native, local-first bookmark explorer for developers and po
 
 The experience should feel familiar to CF Explorer users: instant filtering, a compact catalog, slash commands and completion, keyboard shortcuts, contextual pages, clear status feedback, and minimal startup friction.
 
-The motivating use case is not merely saving a few web homepages. A user may save dozens or hundreds of deeply nested links from **the same Jenkins server**, including individual jobs, branches, builds, console output, and configuration pages. Splunk dashboards, Artifactory repositories, GitHub pull requests, API endpoints, documentation, and personal bookmarks are equally valid.
+A user may save dozens or hundreds of different URLs pointing to **the same host**, as well as URLs across many different hosts. URLs may contain deeply nested paths, long unbroken strings, query parameters, fragments, or no path whatsoever. fzmark is deliberately domain-agnostic: a URL is a URL, irrespective of the site, platform, or meaning of its components. No service-specific handling, URL templates, path conventions, or domain-specific assumptions are part of the product.
 
 ### Product principles
 
@@ -24,6 +24,7 @@ The motivating use case is not merely saving a few web homepages. A user may sav
 5. **Keyboard first.** Familiar CF Explorer interactions and consistent behavior on Windows, macOS, and Linux.
 6. **Composable.** TUI, non-interactive CLI, and external JSON editing use one authoritative store.
 7. **Fail safely.** Never lose bookmarks because of malformed JSON, interrupted writes, conflicting edits, or display truncation.
+8. **Treat all URLs uniformly.** Use ordinary URI parsing only for basic validation and extracting the hostname. Search, sort, store, copy, open, and render URLs using generic rules; no host-specific or path-specific interpretation.
 
 ### Non-goals for the first release
 
@@ -36,9 +37,9 @@ Browser extension, browser-history indexing, remote synchronization service, web
 | Find and open a bookmark | Run `fzmark`, type terms, use Up/Down, press Enter |
 | Inspect a long URL | Select its row, invoke `/info` or Ctrl+L; scroll the complete URL and all tags |
 | Copy a destination | `/copy` or Ctrl+Y copies the original URL, not display text |
-| Register a bookmark | `/add`, paste full URL, optionally enter title and tags, save |
+| Register a bookmark | `/add`, paste full URL, optionally enter name and tags, save |
 | Register from a script | `fzmark add "https://example.com/path" --tag work` |
-| Update a bookmark | `/edit` or Ctrl+E; edit the URL, title, and tags |
+| Update a bookmark | `/edit` or Ctrl+E; edit the URL, name, and tags |
 | Delete a bookmark | `/delete`; explicit confirmation defaults to No |
 | Bulk-edit the store | `/json` opens the active JSON file in VS Code by default |
 | Reload manual changes | `/refresh` or Ctrl+R; keep the search and selection where possible |
@@ -51,102 +52,110 @@ First launch creates an empty valid store if the configured file does not exist,
 
 A fixed top filter, one-line result list, optional selected-item preview, and a CF Explorer-style command/status bar. The catalog opens with the filter focused.
 
-Illustrative 120-column layout; exact terminal styling to be validated in implementation:
+Illustrative layout; exact terminal styling to be validated in implementation:
 
 ```text
- fzmark                                      5/7 bookmarks   Sort: host
- Filter > jenk payments
+ fzmark                                        4/7 bookmarks   Sort: host
+ Filter > portal reference
 
- HOST                     TITLE / PATH                                    TAGS
- jenkins.example.com      Payments /job/…/job/main/                        ci payments +2
- jenkins.example.com      Payments build 107 /job/…/main/107/              ci build
->jenkins.example.com      Payments build 108 /job/…/main/108/              ci build prod +3
- jenkins.example.com      /job/…/main/108/console                          logs ci
- jenkins.example.com      /job/…/release%2F2026-12/27/                     release
+ HOST                  NAME / URL                                             TAGS
+ portal.example.com    Architecture    /resources/…/architecture/v1             docs work
+>portal.example.com    Architecture    /resources/…/architecture/v2             docs work +3
+ portal.example.com    /resources/…/architecture/v2?view=summary                 reference
+ portal.example.com    /reference/…/a4f8d19b                                    reference archive
 
- Selected: Payments build 108
- https://jenkins.example.com/job/platform/job/payment-services/job/payments/
- job/deploy-to-production/job/main/108/
- Tags: ci · build · prod · payments · deployment · work
+ Selected: Architecture
+ https://portal.example.com/resources/teams/engineering/shared/reference/
+ architecture/v2
+ Tags: docs · work · reference · architecture · learning
 
  Enter Open  Ctrl+L Info  Ctrl+Y Copy  Ctrl+N Add  / Commands
 ```
 
-Examples throughout this document use fictional infrastructure and synthetic URLs only. A real catalog must never be seeded with corporate destinations.
+Examples use synthetic URLs only; the same catalog behavior applies to all web destinations. No real bookmarks are included in the repository.
 
-### 3.2 Host grouping and sorting
+### 3.2 Sorting and host grouping
 
-- Default order: case-insensitive hostname (A–Z), then the complete URL's path/query/fragment, then complete URL as deterministic tie-breaker. Use a consistent natural comparator for numeric segments if implemented; lexical ordering is adequate for V1.
-- **Hostname is a grouping/sorting attribute, not a primary key.** Each distinct full URL represents an independent bookmark. A server can appear in any number of rows.
-- Repeat the hostname on each row by default. Keep every entry selectable; do not force users through a host tree.
-- Display an explicit non-default port (e.g. `localhost:8080`), and keep the scheme and port available in details/search.
-- Optional relevance ordering is available through `/sort`; hostname ordering remains the default even when filtering.
-- Changing query, sort mode, terminal size, or refreshing should preserve the selected bookmark if it remains visible. Otherwise select the first match (or nearest sensible row after deletion).
-- Show matching count and total; clearly represent empty store, no matches, load failure, and unsaved editor changes.
+**Default order: hostname A–Z.** Hostname is a grouping/sorting attribute, not a primary key. Each distinct full URL represents an independent bookmark, even if hundreds of entries share the same host. Repeat the hostname in each selectable row; no host tree.
+
+The `/sort` command offers an explicit choice of order. All sort keys are computed from the original, complete data, never from truncated row text.
+
+| Mode | Primary key | Tie-breakers |
+| --- | --- | --- |
+| Host (default) | Hostname, case-insensitive | Full URL, name, tags |
+| URL | Complete original URL, compared lexicographically as text, including scheme, host, path, query and fragment | Name, tags |
+| Name | Complete optional bookmark name, case-insensitive; unnamed bookmarks last | Host, full URL, tags |
+| Tags | Complete tag collection, compared lexicographically after sorting individual tag strings case-insensitively; untagged bookmarks last | Host, full URL, name |
+| Relevance | Match quality across URL, name and all tags | Host, full URL, name, tags |
+
+Use deterministic generic string comparisons, with the exact original URL as a final identity tie-breaker. No numeric build ordering, segment-specific ordering, or URL path interpretation. Tags need not be stored in sorted order: use a derived sorted tag collection for the comparator so different tag entry orders do not affect sorting. Match/query filtering never changes the active sort mode. With no query and relevance selected, use host order.
+
+Keep the full hostname in details; display an explicit port when space permits. Changing query, sort mode, terminal size, or refreshing should preserve the selected bookmark if it remains visible. Otherwise select the first match (or nearest sensible row after deletion). Show matching count and total; clearly represent empty store, no matches, load failure, and unsaved editor changes.
+
+Expose the same sort modes to CLI list/search via `--sort host|url|name|tags|relevance` (host default).
 
 ### 3.3 Long URL rendering: critical requirement
 
-A path might be hundreds or thousands of characters long. The path cannot determine the width of a catalog row.
+A URL may be hundreds or thousands of characters long. Its length, structure, and number of tags cannot determine the width or height of a catalog row. The UI must work equally well for arbitrary URLs, including application pages, static files, opaque identifiers, and long query strings.
 
-For example, independent URLs on the same server:
+For example, these are independent URLs on the same server:
 
 ```text
-https://jenkins.example.com/job/platform/job/payment-services/job/payments/job/deploy-to-production/job/main/107/
-https://jenkins.example.com/job/platform/job/payment-services/job/payments/job/deploy-to-production/job/main/108/
-https://jenkins.example.com/job/platform/job/payment-services/job/payments/job/deploy-to-production/job/main/108/console
-https://jenkins.example.com/job/platform/job/payment-services/job/payments/job/deploy-to-production/job/release%2F2026-12/27/
+https://portal.example.com/resources/teams/engineering/shared/reference/architecture/v1
+https://portal.example.com/resources/teams/engineering/shared/reference/architecture/v2
+https://portal.example.com/resources/teams/engineering/shared/reference/architecture/v2?view=summary
+https://portal.example.com/reference/archive/records/a4f8d19b
 ```
 
-A good abbreviated representation retains meaningful leading and trailing segments, especially a branch/build identifier or action suffix:
+A generic width-aware display might look like:
 
 ```text
-HOST                  PATH                                      TAGS
-jenkins.example.com   /job/platform/…/job/main/107/             ci build
-jenkins.example.com   /job/platform/…/job/main/108/             ci build prod +3
-jenkins.example.com   /job/platform/…/job/main/108/console      ci logs
-jenkins.example.com   /job/…/job/release%2F2026-12/27/          ci release
+HOST                  URL (abbreviated)                         TAGS
+portal.example.com    /resources/teams/…/architecture/v1        docs work
+portal.example.com    /resources/teams/…/architecture/v2        docs work +3
+portal.example.com    /resources/…/v2?view=summary              reference
+portal.example.com    /reference/…/records/a4f8d19b              reference archive
 ```
 
 **Rendering rules**
 
-- Measure available space in terminal display cells, not Java UTF-16 string length. Respect wide Unicode characters, combining marks, resize events and safe clipping.
-- Separate the original domain model from a display projection. Do not overwrite, shorten or decode the stored URL.
-- Give the path/title column the remaining flexible width. Allocate bounded width to hostname and tags.
-- Prefer segment-aware **middle ellipsis** rather than ordinary end truncation. Preserve meaningful path suffixes such as build numbers, filenames, and `/console`.
-- For a title, display title plus shortened path when width permits. If they cannot coexist, prefer the title unless the query matches a path; show the matched path region where practical.
-- Show query-aware visible match highlights, including matches in the middle of a long path; if a matched substring is hidden, indicate hidden matches or reveal them in the preview. Keep the original URL available in details.
-- At narrower widths, reduce/hide the tag column before sacrificing all useful destination context. Collapse title/path as needed, retaining a visible hostname + destination when feasible; below a minimum useful terminal width show a resize hint. Never wrap catalog rows.
-- Do not attempt to visually fit unlimited tags; display as many complete tags as comfortably fit plus `+N` for the remaining tag count. Prioritize matched tags when filtering and make hidden tags available in details.
-- When a user moves between similar rows, the selected preview must update without needing a network request.
-- Duplicate-looking truncated rows must remain distinct through selection identity, visible suffix/title and the full-detail view.
+- The original URL remains intact. Store, fuzzy search, sort, copy and open the full original string; abbreviation is a UI projection only.
+- Use a generic terminal-cell-aware middle ellipsis (prefix + ellipsis + suffix) for any long displayed string. No custom URL-segment parser, site-specific formatting, or attempt to interpret which path components are semantically important. A long unbroken string is handled the same way as a structured path.
+- The hostname can be displayed in its own column to support scanning; avoid repeating the host in the URL column if space is constrained. This is only a display choice, not a modification of data or search inputs. Always show the complete URL in the detail page.
+- Measure available space in terminal display cells, not UTF-16 string length. Respect wide Unicode characters, combining marks, resize events and safe clipping.
+- Give the name/URL column the remaining flexible width. Allocate bounded width to hostname and tags. Show name and shortened URL where space permits; if one must be hidden, favor discoverability and expose the other in the preview/details.
+- Highlight actual matches in visible URL, name and tag text; when a match is hidden by truncation, reveal the generic matching text in the selected preview or indicate hidden matches. Do not invent URL-specific highlighting.
+- At narrower widths, reduce/hide the tag column before sacrificing useful identification; below a minimum useful width show a resize hint. Never wrap catalog rows.
+- For tags, fit as many complete tags as possible plus `+N` for the remaining count. Prefer matched tags when filtering and include every tag in details.
+- When a user moves between similar rows, update the selected preview immediately without network activity.
+- Rows that look identical after abbreviation must remain separately selectable by original URL; use full details to disambiguate.
 
-Suggested width policy (tune during implementation, not a rigid layout contract):
+Suggested width policy (tune during implementation, not a rigid contract):
 
 | Available columns | Catalog | Preview |
 | --- | --- | --- |
-| 120+ | Host, title + path, tags | Compact footer with URL and tags |
-| 80–119 | Host, title/path, limited tags | Compact footer if vertical space permits |
-| 50–79 | Host + shortened destination; tags move to details | Hidden when space is constrained |
+| 120+ | Host, name + abbreviated URL, tags | Compact footer with URL and tags |
+| 80–119 | Host, name/URL, limited tags | Compact footer if vertical space permits |
+| 50–79 | Host and abbreviated destination, tags move to details | Hidden when space is constrained |
 | Under 50 | Minimal single-line list or resize hint | Dedicated detail page always available |
 
-The catalog's compact preview may cap the number of visible lines. The dedicated detail page must not cap the URL or tag count.
+The compact preview may cap the number of visible lines, but the dedicated detail page must not cap the original URL or tags.
 
 ### 3.4 Full detail page
 
 ```text
  Bookmark details
 
- Title     Payments build 108
- Host      jenkins.example.com
- URL       https://jenkins.example.com/job/platform/job/payment-services/
-           job/payments/job/deploy-to-production/job/main/108/?view=full#logs
-
- Tags      ci, build, prod, payments, deployment, work
+ Name      Architecture
+ Host      portal.example.com
+ URL       https://portal.example.com/resources/teams/engineering/shared/
+           reference/architecture/v2
+ Tags      docs, work, reference, architecture, learning
 
  Enter / Ctrl+O Open  Ctrl+Y Copy URL  Ctrl+E Edit  Esc Back
 ```
 
-Wrap the original value at terminal width for display only, including long segments with no convenient separators. The page is vertically scrollable, all tags are visible, and copying/opening always targets the full original value. Wrapping never inserts line breaks into the stored URL or clipboard. The URL field in the editor must support long pastes, Home/End, horizontal scrolling or display-only wrapping, and cursor movement without data loss.
+Wrap the original value at terminal width for display only, including long strings with no convenient separators. The page is vertically scrollable, all tags are visible, and copying/opening always uses the full original value. Wrapping never inserts line breaks into the stored URL or clipboard. The URL field in the editor must support long pastes, Home/End, horizontal scrolling or display-only wrapping, and cursor movement without data loss.
 
 ### 3.5 Keyboard and commands
 
@@ -162,7 +171,7 @@ Follow CF Explorer's lowercase, single-word command registry with availability p
 | `/delete` | — | Confirm and delete selected bookmark |
 | `/refresh` | Ctrl+R | Reload JSON |
 | `/json` | — | Open the active JSON store in configured editor |
-| `/sort` | — | Toggle/select hostname or relevance order |
+| `/sort` | — | Select host, URL, name, tags, or relevance order |
 | `/back` | Ctrl+B / Esc | Return to previous page |
 | `/quit` | Ctrl+X / Ctrl+C | Exit safely |
 
@@ -174,28 +183,28 @@ CF Explorer explicitly reserves Ctrl+A/C/D/F/H/I/J/M/Q/S/V/W/Z because terminals
 
 ## 4. Registration and management
 
-A bookmark requires only a URL. Title and tags are optional and can be added later. No metadata-fetching request is required.
+A bookmark requires only a URL. Name and tags are optional and can be added later. No metadata-fetching request is required.
 
 ### 4.1 TUI editor
 
 ```text
  Add bookmark
 
- URL *   https://jenkins.example.com/job/platform/job/…/main/108/|
- Title   Payments build 108
- Tags    ci, prod, payments, deployment
+ URL *   https://portal.example.com/resources/teams/engineering/shared/reference/architecture/v2|
+ Name    Architecture
+ Tags    docs, work, reference, architecture, learning
 
- Suggested tags: payments · production · prod
+ Suggested tags: reference · research · work
 
  Tab Next  Shift+Tab Previous  F2 Save  Esc Cancel
 ```
 
 - Paste the complete original URL; keep the viewport scrolled to its cursor and make the full text inspectable.
-- Provide a field for optional title and tag entry, with existing tag suggestions. Tags may be entered as chips/tokens or comma-separated with a clear parsing contract. For V1 commas separate tags; trim whitespace; spaces inside a tag are allowed. JSON stores tags as an array.
+- Provide a field for optional name and tag entry, with existing tag suggestions. Tags may be entered as chips/tokens or comma-separated with a clear parsing contract. For V1 commas separate tags; trim whitespace; spaces inside a tag are allowed. JSON stores tags as an array.
 - Support any number of tags in the model, wrapping/scrolling the tag editor when needed.
 - Normalize duplicate tags case-insensitively, preserving a consistent display spelling. Do not force a predefined tag registry.
 - Suggest known tags from current catalog data. Use explicit completion without taking over normal focus traversal.
-- Validate URL on save; only accept supported absolute HTTP/HTTPS URLs, with host, optional port, path, query, and fragment. Local development links (localhost, IP addresses, internal hostnames) are valid. Reject embedded user-info credentials and control characters.
+- Validate URL on save using standard URI parsing; accept supported absolute HTTP/HTTPS web URLs, with host, optional port, path, query, and fragment. Local development links (localhost, IP addresses, internal hostnames) are valid. Reject embedded user-info credentials and control characters. Do not apply service-specific or domain-specific rules.
 - Exact duplicates are not silently inserted; indicate existing bookmark and offer to edit it.
 - For edits, retain the original key until successful save and reject collision with another bookmark.
 - Persist immediately after explicit save; show success only after the disk commit succeeds. Cancel discards the draft.
@@ -206,13 +215,14 @@ Proposed command structure (picocli):
 
 ```bash
 fzmark
-fzmark add 'https://jenkins.example.com/job/payments/job/main/108/' \
-  --title 'Payments build 108' --tag ci --tag prod --tag payments
+fzmark add 'https://portal.example.com/resources/teams/engineering/shared/reference/architecture/v2' \
+  --name 'Architecture' --tag docs --tag work --tag reference
 
 fzmark list
-fzmark search 'jenk prod'
-fzmark search 'payments 108' --json
-fzmark open 'payments 108'
+fzmark list --sort url
+fzmark search 'portal reference'
+fzmark search 'architecture v2' --sort relevance --json
+fzmark open 'architecture v2'
 fzmark edit-file
 fzmark validate
 fzmark --file /path/to/bookmarks.json
@@ -221,8 +231,8 @@ fzmark --file /path/to/bookmarks.json
 Use the normal quoting syntax of the caller's shell for URLs containing query delimiters or shell metacharacters.
 
 - `fzmark` without a subcommand starts the TUI.
-- `add` accepts repeatable `--tag` options; optional title. The same service and validator as TUI add are used.
-- `search` and `list` are useful without a TTY; concise text or structured JSON output. No ANSI/control sequences in machine-readable output.
+- `add` accepts repeatable `--tag` options and optional `--name`. The same service and validator as TUI add are used.
+- `search` and `list` are useful without a TTY; concise text or structured JSON output. No ANSI/control sequences in machine-readable output. Support the same sort modes as the TUI (host, url, name, tags, relevance).
 - `open` with one unambiguous match opens it; several matches launch the filtered selector on a TTY, or fail with actionable guidance when operating non-interactively. Never open an arbitrary first match.
 - `edit-file` mirrors `/json`.
 - `validate` returns nonzero for parse/validation errors; identifies offending entry/field without dumping sensitive URLs.
@@ -266,22 +276,26 @@ No Git tracking of the user's runtime data by default. User-managed sync/backups
   "version": 1,
   "bookmarks": [
     {
-      "url": "https://jenkins.example.com/job/platform/job/payment-services/job/payments/job/deploy-to-production/job/main/107/",
-      "title": "Payments build 107",
-      "tags": ["jenkins", "ci", "build", "payments"]
+      "url": "https://portal.example.com/resources/teams/engineering/shared/reference/architecture/v1",
+      "name": "Architecture",
+      "tags": ["docs", "work", "reference"]
     },
     {
-      "url": "https://jenkins.example.com/job/platform/job/payment-services/job/payments/job/deploy-to-production/job/main/108/",
-      "title": "Payments build 108",
-      "tags": ["jenkins", "ci", "build", "prod", "payments", "deployment", "work"]
+      "url": "https://portal.example.com/resources/teams/engineering/shared/reference/architecture/v2",
+      "name": "Architecture",
+      "tags": ["docs", "work", "reference", "architecture", "learning"]
     },
     {
-      "url": "https://jenkins.example.com/job/platform/job/payment-services/job/payments/job/deploy-to-production/job/main/108/console",
-      "tags": ["ci", "logs", "prod"]
+      "url": "https://portal.example.com/resources/teams/engineering/shared/reference/architecture/v2?view=summary",
+      "tags": ["reference", "summary"]
+    },
+    {
+      "url": "https://portal.example.com/reference/archive/records/a4f8d19b",
+      "tags": ["reference", "archive"]
     },
     {
       "url": "https://docs.spring.io/spring-boot/",
-      "title": "Spring Boot reference",
+      "name": "Spring Boot reference",
       "tags": ["java", "spring", "documentation"]
     },
     {
@@ -295,13 +309,13 @@ No Git tracking of the user's runtime data by default. User-managed sync/backups
 | --- | --- | --- | --- |
 | `version` | integer | Yes | Schema version; reject unsupported versions without rewriting |
 | `bookmarks` | array | Yes | Independent bookmark records; flat collection |
-| `url` | string | Yes | Absolute HTTP/HTTPS URI, preserved after trimming surrounding whitespace |
-| `title` | string | No | Human-friendly optional label |
+| `url` | string | Yes | Absolute HTTP/HTTPS URI, preserved after trimming accidental surrounding input whitespace |
+| `name` | string | No | Human-friendly optional bookmark name (also called title) |
 | `tags` | string array | No | Omitted means empty; no arbitrary tag-count limit |
 
-Provide an empty initial document `{"version":1,"bookmarks":[]}` and pretty-print UTF-8 JSON with a final newline. No host, path, or display fields are stored; derive from URL. No UUID, timestamps, folders, or description are required initially.
+Provide an empty initial document `{"version":1,"bookmarks":[]}` and pretty-print UTF-8 JSON with a final newline. No host, path, or display fields are stored; derive only strictly necessary display/sort metadata using standard URI parsing. No UUID, timestamps, folders, or description are required initially.
 
-**Identity:** derive a conservative comparison key from URL, normalizing only scheme and hostname case (and equivalent host representation if explicitly supported). Preserve the original value for opening/copying. Do not remove or reorder query parameters, decode percent-encoded path segments, collapse dot segments, strip trailing slashes, remove fragments, or conflate distinct ports/schemes. Different path/build/query/fragment values remain distinct. Use the key to track selection and detect collisions. URI parsing and validation should not perform DNS or HTTP requests.
+**Identity:** use the full original stored URL as the exact unique key. Keep all distinct strings as distinct bookmarks; never infer that two different destinations are equivalent. No URL canonicalization, path decoding, reordering query parameters, stripping fragments, redirects, default port coercion, or domain-specific normalization. Case-insensitive search and sorting are derived projections only and never alter identity. Use the exact URL key to track selection and detect duplicate records. URI parsing and validation should not perform DNS or HTTP requests. Distinct links on the same hostname may share a name or tags and remain independent.
 
 Do not silently drop unsupported fields on rewrite; either preserve them or reject clearly before any mutation. Version forward-compatibility and future migrations must not destroy the original data.
 
@@ -368,43 +382,42 @@ For a missing store, initialize a valid document before invoking the editor. For
 
 ## 7. Fuzzy search
 
-### 7.1 Inputs and matching
+### 7.1 Uniform matching across all bookmark data
 
 A minimal in-memory engine is appropriate for a personal catalog. Separate matching, scoring, sorting, and rendering so semantics can evolve without altering disk format.
 
-Every nonempty whitespace-delimited query term must match at least one searchable field; terms can match different fields for the same bookmark (AND across terms, OR across fields). Search case-insensitively using stable locale normalization. Search indexes/normalized strings are derived in memory from complete:
+The three searchable fields are the **complete original URL, the complete optional bookmark name, and every individual tag** (including hidden tags). They are all first-class searchable inputs. Since the hostname is within the URL, it is naturally searchable without any special knowledge of the site.
 
-- Hostname and authority (port).
-- Title, if defined.
-- Raw URL, including scheme, complete path, query, fragment and percent escapes.
-- Individual tags.
-- Optionally a safely decoded display-oriented search projection for encoded path characters; keep raw matches available and never alter the original URL.
+Match all of the URL as ordinary text: scheme, hostname, port, path, query keys and values, fragment, percent escapes, and any other legal URL characters. No URL-specific search logic, decoding, normalization beyond generic case folding, service-specific rules, path structure, or special weighting of path components. Apply the same fuzzy matching algorithm to each field.
 
-A fuzzy term matches consecutive or ordered nonconsecutive characters, e.g. `jkn` matches Jenkins. Prefer exact, prefix, contiguous word/segment, then compact subsequence; penalize gaps and excessively scattered matches. Match each term within a field or individual tag rather than accidentally bridging unrelated concatenated metadata.
+Every nonempty whitespace-delimited query term must match at least one searchable field; terms may match different fields for the same bookmark (AND across terms, OR across URL/name/individual tags). Search case-insensitively using a stable locale normalization. Do not require a query prefix or field designation. Match each term within a field or individual tag rather than accidentally bridging unrelated metadata. Keep original positions for highlighting.
+
+A fuzzy term matches consecutive or ordered nonconsecutive characters. Prefer exact matches, prefixes, contiguous substrings and compact subsequences, and penalize excessive gaps using identical criteria regardless of field.
 
 | Query | Illustrative intent |
 | --- | --- |
-| `jenk` / `jkn` | Jenkins hostname |
-| `prod payments` | Production tag and payments project even in different fields |
-| `build 108` | Title or tag plus build suffix |
-| `108 console` | Specific console page rather than the build landing page |
-| `deploy-to-production` | Deep internal segment even if omitted from displayed path |
-| `release%2F2026` | Raw encoded path |
-| `java spring` | Titles/tags across all hosts |
+| `portal` / `prtl` | Host within any matching URL, or matching name/tag |
+| `architecture` | Any URL, name or tag containing or fuzzy-matching the term |
+| `work reference` | Both terms occur somewhere across URL, name or tags |
+| `v2 summary` | Match variant in complete URL, even if it is hidden by abbreviation |
+| `engineering` | Deep substring of a URL, independent of visibility |
+| `a4f8` | Match arbitrary opaque string |
+| `?view=summary` | Match literal URL query text |
+| `#section` | Match literal fragment text |
 
-Fuzzy subsequence results are not typo correction. Implement an explicitly specified matcher and measure its behavior; avoid calling it identical to fzf unless equivalence is verified. A library/matcher choice should be based on a proof of concept covering long, similar paths.
+Fuzzy subsequence results are not typo correction. Implement an explicitly specified matcher and measure its behavior; avoid calling it identical to fzf unless equivalence is verified. A library/matcher choice should be based on a proof of concept covering long, similar strings and many tags.
 
-### 7.2 Scoring and ordering
+### 7.2 Scoring and sorting
 
-- Score each term by exact/prefix/substring/word boundary/compact subsequence; use bounded field weights to favor meaningful title/tag/host matches when appropriate, without hiding exact deep URL matches.
-- Avoid spurious long-URL scores by penalizing excessive gaps and avoiding substring-length bias. Keep all valid matches, including hidden tags.
+- Use the same exact/prefix/substring/compact-subsequence scoring criteria independently for URL, name, and each tag. No fixed field preference or domain-specific scoring. For each query term use the best score among matching fields; aggregate across terms without rewarding a bookmark merely for having more tags or more copies of the same text.
+- Avoid spurious long-string scores by penalizing gaps using generic matching rules. Do not exclude a valid match because a URL or tag was truncated in the catalog.
 - Return match information (field + positions), not only boolean or score, to support highlight projection.
-- The default host sort ignores scores for row order and keeps groups predictable. Optional relevance sort uses descending score with deterministic host/URL tie-breakers.
-- Empty query shows all, in host order.
+- Default host sort keeps groups predictable. User can explicitly select host, full URL, name, all tags, or relevance order (see Section 3.2); sorting uses complete original values and the same model in TUI/CLI.
+- Empty query shows all bookmarks in the active sort order (host order when relevance is selected).
 - Recalculate only when input or snapshot changes, not during every render tick. Cache normalized search fields per snapshot; never precompute clipped rows as search text.
-- Target responsive typing for at least several thousand personal bookmarks under normal terminal widths; benchmark synthetic long paths and many tags before setting performance claims.
+- Target responsive typing for at least several thousand personal bookmarks under normal terminal widths; benchmark synthetic long URLs, arbitrary punctuation and many tags before setting performance claims.
 
-Later consider optional structured filters `host:jenkins`, `tag:prod`, quoted phrases, exclusions, and exact matching. Keep free-text fuzzy matching the primary interface.
+Later consider optional structured filters such as `host:portal`, `tag:work`, quoted phrases, exclusions, and exact matching. Keep free-text fuzzy matching the primary interface.
 
 ## 8. Architecture
 
@@ -522,17 +535,18 @@ Clipboard copies exactly the selected URL, independent of rendering. Handle unav
 
 ## 9. Test strategy and acceptance criteria
 
-Use JUnit 5. Unit test pure search and projection separately from storage, launcher, CLI, and TUI. Add terminal snapshots or render-buffer assertions at defined widths, synthetic data, and no dependency on actual Jenkins or corporate endpoints.
+Use JUnit 5. Unit test pure search and projection separately from storage, launcher, CLI, and TUI. Add terminal snapshots or render-buffer assertions at defined widths and diverse synthetic data, with no dependency on any real service or corporate endpoint.
 
 | Area | Essential acceptance criteria |
 | --- | --- |
 | Same host | Save 100+ distinct URLs on one host; all remain separately visible, searchable, editable and openable |
-| Long paths | Round-trip a synthetic 2,000+ character URL, with deep Jenkins segments, build numbers, encoded branch names, queries and fragments, without loss |
-| Similar URLs | Distinguish build 107 vs 108, landing page vs console page, query and fragment variants |
+| Long URLs | Round-trip synthetic 2,000+ character URLs, deeply nested paths, arbitrary unbroken strings, percent escapes, queries and fragments without loss or interpretation |
+| Similar URLs | Distinguish URLs differing by one character anywhere, by case, path, query, fragment, scheme or port; preserve exact stored values |
 | Rendering | Every row is one line at 50, 80, 120+ columns; preserves useful suffix; width measured in cells; no crash on narrow resize |
 | Details and paste | Full URL wraps/scrolls; URL input accepts long paste and allows cursor edits; no inserted newlines or unintentional trimming beyond outer whitespace |
 | Tags | Zero/one/many tags, hidden tag matches, duplicate normalization, wrapped details, autocomplete |
-| Search | Case-insensitive exact, substring, ordered subsequence, all-term AND across fields, hidden path/tag matches, deterministic order and empty/no-match states |
+| Search | Same case-insensitive fuzzy matching across full URL, entire name, and every tag, including invisible content; all-term AND; no host-specific logic or fixed field preference |
+| Sort | Host (default), full URL, name, complete tag collections, relevance; deterministic ties, unnamed/untagged records, full hidden fields, identical results in TUI/CLI |
 | Selection | Maintain selection across sort/filter/reload when result still exists; no wrong target after edits/deletes |
 | Data store | Missing file initialization, malformed and unknown schema failures, preservation of unknown fields or rejection, UTF-8, duplicate check, atomic replacement strategy, validated backup recovery, interrupted write, stale drafts and concurrent writers |
 | Platform actions | Browser and clipboard receive exact original URL; test shell metacharacters, spaces, Unicode; editor defaults to code, overrides apply, active path passed intact |
@@ -540,7 +554,7 @@ Use JUnit 5. Unit test pure search and projection separately from storage, launc
 | CLI | Same validation/persistence as TUI; JSON output, nonzero errors, ambiguous open handling |
 | Packaging | Maven/JBang dependency alignment, local alias, script and jar launch; Windows/Unix/manual smoke checks, private repo distribution caveat |
 
-The MVP is complete when a developer can paste a very long Jenkins build URL, tag it, instantly rediscover it by any remembered URL segment/tag, inspect/copy/open the exact original, externally edit the JSON through VS Code, reload it and retain all independent URLs on the same host.
+The MVP is complete when a user can paste any supported long web URL, assign an optional name and tags, rediscover it by any remembered part of its URL, name or tags, choose their sort mode, inspect/copy/open the exact original, externally edit JSON through VS Code, reload it, and retain all independent URLs on the same host.
 
 ## 10. Implementation roadmap
 
@@ -549,11 +563,11 @@ The MVP is complete when a developer can paste a very long Jenkins build URL, ta
 - [ ] Initialize Maven and JBang project and development conventions.
 - [ ] Implement URL validator, bookmark model, conservative identity, and versioned Jackson store.
 - [ ] Implement safe writes, backup, conflict detection, and validation tests.
-- [ ] Build synthetic fixture with many Jenkins URLs and lengthy metadata.
+- [ ] Build diverse synthetic fixtures with many URLs on the same and different hosts, arbitrary long strings and lengthy metadata.
 
 ### Phase 2 — Main experience
 
-- [ ] Implement pure fuzzy matcher and deterministic host sorting.
+- [ ] Implement one uniform fuzzy matcher for complete URL/name/tags and all deterministic sorting modes, with host order as default.
 - [ ] Adapt CF Explorer shell/navigation/commands to bookmarks.
 - [ ] Build single-line catalog, width-aware middle ellipsis, match highlighting and selected preview.
 - [ ] Build complete detail page and full-URL browser/clipboard operations.
@@ -574,7 +588,7 @@ These phases collectively define the proposed first usable release; ship the int
 - Browser bookmark import/export.
 - Structured filters and tag autocomplete refinement.
 - Debounced file watching and optional user-controlled multiple stores.
-- Explicit, opt-in title retrieval (not needed for corporate/internal links).
+- Explicit, opt-in page-title retrieval to suggest a bookmark name (never required).
 - Optional recent/frequent-use ranking or pinned bookmarks without changing default host sorting.
 - Optional MCP tool exposure to register/search bookmarks, using the same application service.
 - Revisit extracting reusable explorer-shell components after both CF Explorer and fzmark have demonstrated shared requirements; avoid premature generic framework creation.
@@ -597,14 +611,14 @@ These comparisons are design pointers, not an exhaustive or freshly benchmarked 
 | Primary experience | CF Explorer-inspired, keyboard-first TUI |
 | Data | Human-editable local JSON, one record per complete URL |
 | Host model | Derived hostname; unlimited independent paths on the same server |
-| Long URLs | Full data always; segment/match-aware presentation only |
-| Search | All terms across URL/title/host/tags, fuzzy subsequences |
-| Default sort | Hostname, then full destination |
+| Long URLs | Full original data; generic width-aware middle ellipsis and match highlighting only |
+| Search | Uniform fuzzy matching across the complete URL, optional name and each tag; no service-specific logic |
+| Sorting | Hostname by default; also complete URL, name, all tags, and relevance |
 | Registration | TUI, CLI, direct JSON editing |
 | External editor | `code` on PATH; configurable executable and argument array |
 | Distribution | Java 17+, TamboUI/JLine, picocli/Jackson, JBang + Maven |
 | Scope | Local-first; no server/database/network dependency |
 
-Resolve during implementation: final width breakpoints and preview height, exact fuzzy scoring weights and whether an existing Java matcher meets them, terminal-editor support, private-repo distribution, file watching policy, and whether to support additional URI schemes in future. Test before deciding whether to extract a shared explorer framework.
+Resolve during implementation: final width breakpoints and preview height, generic fuzzy scoring details and whether an existing Java matcher meets them, terminal-editor support, private-repo distribution, file watching policy, and whether to support additional URI schemes in future. Test before deciding whether to extract a shared explorer framework.
 
 The document describes intended behavior and design decisions. It does not imply an existing executable or validated implementation.
