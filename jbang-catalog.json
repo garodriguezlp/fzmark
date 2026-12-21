@@ -1,0 +1,8 @@
+{
+    "aliases": {
+        "fzmark": {
+            "script-ref": "src/main/java/fzmark/Fzmark.java",
+            "description": "Keyboard-first terminal bookmark manager with fuzzy search over a local JSON file"
+        }
+    }
+}
