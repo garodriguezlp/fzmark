@@ -53,6 +53,7 @@
 //SOURCES adapter/tui/text/DisplayText.java
 //SOURCES adapter/tui/text/SpanBuilder.java
 //SOURCES adapter/tui/text/Styles.java
+//SOURCES adapter/update/UpdateChecker.java
 //SOURCES application/ActionResult.java
 //SOURCES application/BookmarkDraft.java
 //SOURCES application/BookmarkService.java
@@ -97,6 +98,7 @@ import fzmark.adapter.platform.SystemClipboardSupport;
 import fzmark.adapter.platform.SystemEditorLauncher;
 import fzmark.adapter.storage.JsonBookmarkStore;
 import fzmark.adapter.tui.FzmarkTui;
+import fzmark.adapter.update.UpdateChecker;
 import fzmark.application.BookmarkService;
 import fzmark.config.FzmarkConfig;
 
@@ -139,7 +141,10 @@ public final class Fzmark {
       @Override
       public int launchTui(String initialQuery) {
         try {
-          new FzmarkTui(service, initialQuery).run();
+          UpdateChecker checker = config.updateCheck() ? new UpdateChecker(VERSION) : null;
+          FzmarkTui tui = new FzmarkTui(service, initialQuery, checker);
+          tui.run();
+          tui.quitNotices().forEach(System.out::println);
           return 0;
         } catch (Exception ex) {
           System.err.println("Error: the terminal UI stopped unexpectedly ("

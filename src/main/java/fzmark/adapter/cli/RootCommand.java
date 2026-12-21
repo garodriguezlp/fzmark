@@ -37,6 +37,12 @@ final class RootCommand implements Callable<Integer> {
           + "config.json editor.args.")
   List<String> editorArgs = new ArrayList<>();
 
+  @Option(names = "--update-check", negatable = true, scope = ScopeType.INHERIT,
+      fallbackValue = "true",
+      description = "Check GitHub at startup for a newer release (sends no local data). "
+          + "Env: FZMARK_UPDATE_CHECK. Default: true.")
+  Boolean updateCheck;
+
   private final CliEnvironment.Factory factory;
   private CliEnvironment environment;
 
@@ -52,7 +58,8 @@ final class RootCommand implements Callable<Integer> {
   CliEnvironment environment() throws CliEnvironment.ConfigurationException {
     if (environment == null) {
       environment = factory.create(new CliOptions(Optional.ofNullable(file),
-          Optional.ofNullable(editor), editorArgs == null ? List.of() : editorArgs));
+          Optional.ofNullable(editor), editorArgs == null ? List.of() : editorArgs,
+          Optional.ofNullable(updateCheck)));
     }
     return environment;
   }

@@ -5,7 +5,9 @@ import dev.tamboui.toolkit.element.Element;
 import dev.tamboui.tui.TuiConfig;
 import fzmark.adapter.tui.shell.Shell;
 import fzmark.adapter.tui.shell.ShellView;
+import fzmark.adapter.update.UpdateChecker;
 import fzmark.application.BookmarkService;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -23,14 +25,25 @@ public final class FzmarkTui extends ToolkitApp {
       runnable -> thread(runnable, "fzmark-platform"));
   private final BookmarkController controller;
   private final Shell shell;
+  private final UpdateChecker updateChecker;
 
   public FzmarkTui(BookmarkService service, String initialQuery) {
+    this(service, initialQuery, null);
+  }
+
+  /** {@code updateChecker} may be null to skip the startup release check. */
+  public FzmarkTui(BookmarkService service, String initialQuery, UpdateChecker updateChecker) {
+    this.updateChecker = updateChecker;
     this.controller = new BookmarkController(service, initialQuery, storeWorker,
         platformWorker);
     this.shell = new Shell(controller.catalogPage(), storeWorker,
         this::dispatch, this::quit);
     controller.attach(shell);
     shell.register(BookmarkCommands.create(controller, shell));
+  }
+
+  public List<String> quitNotices() {
+    return shell.quitNotices();
   }
 
   private void dispatch(Runnable action) {
@@ -55,6 +68,28 @@ public final class FzmarkTui extends ToolkitApp {
   @Override
   protected void onStart() {
     controller.load(Optional.empty(), false);
+    checkForUpdate();
+  }
+
+  private void checkForUpdate() {
+    if (updateChecker == null) {
+      return;
+    }
+    // Dedicated daemon thread so the lookup never competes with store or platform workers.
+    Thread thread = new Thread(() -> {
+      try {
+        updateChecker.check().ifPresent(release -> dispatch(() -> {
+          if (!shell.quitRequested()) {
+            shell.showUpdateAvailable("Update available: v" + release.version()
+                + " \u2014 download at " + release.url());
+          }
+        }));
+      } catch (Throwable ignored) {
+        // Best effort: nothing may reach stderr while the TUI runs.
+      }
+    }, "fzmark-update-check");
+    thread.setDaemon(true);
+    thread.start();
   }
 
   @Override
