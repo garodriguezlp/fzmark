@@ -14,6 +14,7 @@ import fzmark.adapter.tui.text.DisplayText;
 import fzmark.adapter.tui.text.SpanBuilder;
 import fzmark.adapter.tui.text.Styles;
 import fzmark.application.BookmarkDraft;
+import fzmark.application.Catalog;
 import fzmark.domain.bookmark.Bookmark;
 import fzmark.domain.bookmark.BookmarkField;
 import fzmark.domain.bookmark.BookmarkKey;
@@ -49,6 +50,7 @@ public final class EditorPage implements Page {
   private BookmarkField errorField;
   private String error;
   private boolean saving;
+  private Catalog snapshot;
 
   private EditorPage(Mode mode, Bookmark existing, String initialUrlValue, List<String> knownTags,
       Consumer<BookmarkDraft> onSave) {
@@ -112,6 +114,23 @@ public final class EditorPage implements Page {
 
   public boolean saving() {
     return saving;
+  }
+
+  /** A save in flight may already be committing, so the form cannot be left or discarded. */
+  @Override
+  public boolean busy() {
+    return saving;
+  }
+
+  /** The catalog snapshot this form was opened from; saves are checked against its revision. */
+  public Optional<Catalog> snapshot() {
+    return Optional.ofNullable(snapshot);
+  }
+
+  /** Binds the form to the snapshot it was opened from and returns itself. */
+  public EditorPage openedFrom(Catalog opened) {
+    this.snapshot = Objects.requireNonNull(opened);
+    return this;
   }
 
   /** Called when a save attempt finished without committing. */

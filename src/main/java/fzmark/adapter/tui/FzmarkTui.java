@@ -66,12 +66,25 @@ public final class FzmarkTui extends ToolkitApp {
   protected void onStop() {
     storeWorker.shutdown();
     platformWorker.shutdown();
+    boolean interrupted = false;
+    // Store writes must reach a known outcome before System.exit can kill their thread, so
+    // wait for them (bounded by the store's own lock and I/O limits), even if interrupted.
+    while (!storeWorker.isTerminated()) {
+      try {
+        storeWorker.awaitTermination(1, TimeUnit.MINUTES);
+      } catch (InterruptedException ex) {
+        interrupted = true;
+      }
+    }
     try {
-      storeWorker.awaitTermination(10, TimeUnit.SECONDS);
       if (!platformWorker.awaitTermination(2, TimeUnit.SECONDS)) {
         platformWorker.shutdownNow();
       }
     } catch (InterruptedException ex) {
+      platformWorker.shutdownNow();
+      interrupted = true;
+    }
+    if (interrupted) {
       Thread.currentThread().interrupt();
     }
   }

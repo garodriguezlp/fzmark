@@ -102,7 +102,7 @@ class FzmarkCliTest {
     assertEquals("https://wiki.example.org/home?x=1&y=2\t\twiki", lines[2]);
     assertEquals(0, run("search", "arch", "v2"));
     assertEquals("https://portal.example.com/reference/architecture/v2\tArchitecture\tdocs, work"
-        + System.lineSeparator(), out);
+        + "\n", out);
     assertEquals(0, run("list", "--sort", "name"));
     assertTrue(out.split("\\R")[0].contains("Architecture"));
   }

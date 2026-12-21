@@ -88,10 +88,21 @@ public final class JsonBookmarkStore implements BookmarkStore {
         throw new StoreException(StoreException.Kind.IO,
             "Refusing to save: the serialized bookmarks did not round-trip exactly.");
       }
-      if (current.isPresent()) {
-        writeReplacing(backupFile(), current.get());
+      Path staged = stage(file, candidate);
+      try {
+        // A manual editor ignores the lock, so verify the primary once more as late as possible.
+        Optional<byte[]> latest = read();
+        if (!sameBytes(current, latest)) {
+          throw new StoreException(StoreException.Kind.CONFLICT,
+              "The bookmark file changed since it was loaded. Reload, then try again.");
+        }
+        if (latest.isPresent()) {
+          writeReplacing(backupFile(), latest.get());
+        }
+        publishReplacing(staged, file);
+      } finally {
+        Files.deleteIfExists(staged);
       }
-      writeReplacing(file, candidate);
       return StoreSnapshot.writable(roundTrip, revision(candidate));
     } catch (IOException ex) {
       throw new StoreException(StoreException.Kind.IO,
@@ -176,8 +187,23 @@ public final class JsonBookmarkStore implements BookmarkStore {
     }
   }
 
+  private static boolean sameBytes(Optional<byte[]> left, Optional<byte[]> right) {
+    return left.isPresent() == right.isPresent()
+        && (left.isEmpty() || java.util.Arrays.equals(left.get(), right.get()));
+  }
+
   /** Writes to a same-directory temporary file, forces it, then moves it over {@code target}. */
   private static void writeReplacing(Path target, byte[] bytes) throws IOException {
+    Path temp = stage(target, bytes);
+    try {
+      publishReplacing(temp, target);
+    } finally {
+      Files.deleteIfExists(temp);
+    }
+  }
+
+  /** Fully writes and forces {@code bytes} to a new temporary file beside {@code target}. */
+  private static Path stage(Path target, byte[] bytes) throws IOException {
     Path temp = Files.createTempFile(target.getParent(), "." + target.getFileName() + "-", ".tmp");
     try {
       restrict(temp, "rw-------");
@@ -189,25 +215,31 @@ public final class JsonBookmarkStore implements BookmarkStore {
         }
         channel.force(true);
       }
-      try {
-        Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE,
-            StandardCopyOption.REPLACE_EXISTING);
-      } catch (AtomicMoveNotSupportedException ex) {
-        // Same-directory moves are atomic on mainstream filesystems; otherwise fall back to a
-        // plain replace. The .bak copy written beforehand still holds the previous content.
-        Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
-      }
-    } finally {
+      return temp;
+    } catch (IOException | RuntimeException ex) {
       Files.deleteIfExists(temp);
+      throw ex;
     }
   }
 
+  private static void publishReplacing(Path temp, Path target) throws IOException {
+    try {
+      Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE,
+          StandardCopyOption.REPLACE_EXISTING);
+    } catch (AtomicMoveNotSupportedException ex) {
+      // Same-directory moves are atomic on mainstream filesystems; otherwise fall back to a
+      // plain replace. The .bak copy written beforehand still holds the previous content.
+      Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+    }
+  }
+
+  /** Publishes a fully written file without ever replacing an existing {@code target}. */
   private static void writeNew(Path target, byte[] bytes) throws IOException {
-    try (FileChannel channel = FileChannel.open(target, StandardOpenOption.CREATE_NEW,
-        StandardOpenOption.WRITE)) {
-      restrict(target, "rw-------");
-      channel.write(ByteBuffer.wrap(bytes));
-      channel.force(true);
+    Path temp = stage(target, bytes);
+    try {
+      Files.move(temp, target);
+    } finally {
+      Files.deleteIfExists(temp);
     }
   }
 

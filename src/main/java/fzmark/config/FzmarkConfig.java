@@ -22,6 +22,7 @@ import java.util.function.Function;
 public record FzmarkConfig(Path bookmarkFile, Path settingsFile, EditorCommand editor,
     boolean exitOnOpen) {
   public static final String EDITOR_VARIABLE = "FZMARK_EDITOR";
+  public static final String FILE_VARIABLE = "FZMARK_FILE";
 
   public FzmarkConfig {
     Objects.requireNonNull(bookmarkFile);
@@ -33,6 +34,23 @@ public record FzmarkConfig(Path bookmarkFile, Path settingsFile, EditorCommand e
     return Path.of(userHome).resolve(".fzmark");
   }
 
+  /** {@code --file} > {@code FZMARK_FILE} > the default store in the home directory. */
+  private static Path bookmarkFile(CliOptions options, Function<String, String> environment,
+      Path home) throws ConfigurationException {
+    if (options.file().isPresent()) {
+      return options.file().get().toAbsolutePath().normalize();
+    }
+    String fromEnvironment = environment.apply(FILE_VARIABLE);
+    if (fromEnvironment == null || fromEnvironment.isBlank()) {
+      return home.resolve("bookmarks.json").toAbsolutePath().normalize();
+    }
+    try {
+      return Path.of(fromEnvironment.strip()).toAbsolutePath().normalize();
+    } catch (InvalidPathException ex) {
+      throw new ConfigurationException(FILE_VARIABLE + " is not a usable file path.");
+    }
+  }
+
   public static FzmarkConfig resolve(CliOptions options, Function<String, String> environment,
       String userHome) throws ConfigurationException {
     Path home;
@@ -42,8 +60,7 @@ public record FzmarkConfig(Path bookmarkFile, Path settingsFile, EditorCommand e
       throw new ConfigurationException("The home directory path is not usable.");
     }
     Path settingsFile = home.resolve("config.json");
-    Path bookmarkFile = options.file().orElse(home.resolve("bookmarks.json"))
-        .toAbsolutePath().normalize();
+    Path bookmarkFile = bookmarkFile(options, environment, home);
     EditorSettings settings;
     try {
       settings = SettingsFile.readEditor(settingsFile);

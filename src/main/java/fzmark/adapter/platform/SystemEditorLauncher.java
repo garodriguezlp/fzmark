@@ -24,6 +24,8 @@ import java.util.function.Function;
  */
 public final class SystemEditorLauncher implements EditorLauncher {
   private static final String CMD_SPECIAL = "&|<>^%!\"()";
+  /** Parentheses are harmless in a quoted executable path such as {@code Program Files (x86)}. */
+  private static final String CMD_EXECUTABLE_SPECIAL = "&|<>^%!\"";
   private final EditorCommand command;
   private final Path file;
   private final OperatingSystem os;
@@ -79,6 +81,12 @@ public final class SystemEditorLauncher implements EditorLauncher {
       Optional<Launch> vsCode = vsCodeDirect(executable, arguments);
       if (vsCode.isPresent()) {
         return vsCode.get();
+      }
+      // The executable is expanded by cmd.exe too (for example a literal %NAME% in its path).
+      if (executable.toString().chars().anyMatch(c -> CMD_EXECUTABLE_SPECIAL.indexOf(c) >= 0)) {
+        throw new PlatformException("Refusing to run " + executable.getFileName()
+            + " through cmd.exe because its path has special characters; configure the "
+            + "editor's .exe in config.json.");
       }
       for (String argument : arguments) {
         if (argument.chars().anyMatch(c -> CMD_SPECIAL.indexOf(c) >= 0)) {

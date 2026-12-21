@@ -11,7 +11,7 @@ public record Query(String text, List<int[]> terms) {
     if (text == null || text.isBlank()) {
       return EMPTY;
     }
-    List<int[]> terms = Arrays.stream(text.strip().split("\\s+"))
+    List<int[]> terms = Arrays.stream(text.strip().split("[\\s\\p{javaWhitespace}\\p{Zs}]+"))
         .map(term -> term.codePoints().map(FoldedText::fold).toArray())
         .toList();
     return new Query(text, terms);

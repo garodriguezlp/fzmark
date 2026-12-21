@@ -103,6 +103,10 @@ public final class Shell {
     if (pages.isEmpty()) {
       return;
     }
+    if (pages.peek().busy()) {
+      status(StatusKind.INFO, "Wait for the pending save to finish before leaving.");
+      return;
+    }
     Optional<String> prompt = pages.peek().discardPrompt();
     if (prompt.isPresent()) {
       confirm(prompt.get(), false, this::closeActivePage);
@@ -251,6 +255,12 @@ public final class Shell {
 
   /** Quits, asking first if an open page holds unsaved work. */
   public void requestQuit() {
+    for (Page page : pages) {
+      if (page.busy()) {
+        status(StatusKind.INFO, "Wait for the pending save to finish before quitting.");
+        return;
+      }
+    }
     for (Page page : pages) {
       if (page.discardPrompt().isPresent()) {
         confirm("Discard unsaved changes and quit?", false, this::quit);

@@ -17,17 +17,14 @@ public enum SortMode {
   TAGS("tags"),
   RELEVANCE("relevance");
 
-  private static final Comparator<Bookmark> BY_HOST =
-      Comparator.comparing(bookmark -> fold(bookmark.host()));
-  private static final Comparator<Bookmark> BY_URL =
-      Comparator.<Bookmark, String>comparing(bookmark -> fold(bookmark.url()))
-          .thenComparing(Bookmark::url);
-  private static final Comparator<Bookmark> BY_NAME = Comparator.comparing(
-      bookmark -> bookmark.name().map(SortMode::fold),
-      SortMode.<String>presentFirst(Comparator.naturalOrder()));
-  private static final Comparator<Bookmark> BY_TAGS = Comparator.comparing(
-      bookmark -> sortedTags(bookmark.tags()), SortMode::compareTagLists);
-  private static final Comparator<Bookmark> EXACT = Comparator.comparing(Bookmark::url);
+  private static final Comparator<String> NATURAL = Comparator.naturalOrder();
+  private static final Comparator<SortKeys> BY_HOST = Comparator.comparing(SortKeys::host);
+  private static final Comparator<SortKeys> BY_URL = Comparator.comparing(SortKeys::foldedUrl);
+  private static final Comparator<SortKeys> BY_NAME = Comparator.comparing(SortKeys::name,
+      SortMode.<String>presentFirst(NATURAL));
+  private static final Comparator<SortKeys> BY_TAGS =
+      Comparator.comparing(SortKeys::tags, SortMode::compareTagLists);
+  private static final Comparator<SortKeys> EXACT = Comparator.comparing(SortKeys::url);
 
   private final String key;
 
@@ -51,7 +48,13 @@ public enum SortMode {
 
   /** Comparator over bookmarks; relevance falls back to host order (scores are separate). */
   public Comparator<Bookmark> bookmarkOrder() {
-    Comparator<Bookmark> order = switch (this) {
+    Comparator<SortKeys> order = keyOrder();
+    return (left, right) -> order.compare(SortKeys.of(left), SortKeys.of(right));
+  }
+
+  /** Order over precomputed keys, so sorting never re-derives host, folded URL or tags. */
+  Comparator<SortKeys> keyOrder() {
+    Comparator<SortKeys> order = switch (this) {
       case HOST, RELEVANCE -> BY_HOST.thenComparing(BY_URL).thenComparing(BY_NAME)
           .thenComparing(BY_TAGS);
       case URL -> BY_URL.thenComparing(BY_NAME).thenComparing(BY_TAGS);
@@ -61,13 +64,22 @@ public enum SortMode {
     return order.thenComparing(EXACT);
   }
 
-  Comparator<SearchResult> resultOrder(boolean hasQuery) {
-    Comparator<SearchResult> byBookmark =
-        Comparator.comparing(SearchResult::bookmark, bookmarkOrder());
+  Comparator<SearchResult> resultOrder(boolean hasQuery,
+      java.util.function.Function<SearchResult, SortKeys> keys) {
+    Comparator<SearchResult> byBookmark = Comparator.comparing(keys, keyOrder());
     if (this == RELEVANCE && hasQuery) {
       return Comparator.comparingInt(SearchResult::score).reversed().thenComparing(byBookmark);
     }
     return byBookmark;
+  }
+
+  /** Sort keys derived once per bookmark; the exact URL is the final tie-breaker. */
+  record SortKeys(String url, String host, String foldedUrl, Optional<String> name,
+      List<String> tags) {
+    static SortKeys of(Bookmark bookmark) {
+      return new SortKeys(bookmark.url(), fold(bookmark.host()), fold(bookmark.url()),
+          bookmark.name().map(SortMode::fold), sortedTags(bookmark.tags()));
+    }
   }
 
   private static String fold(String value) {

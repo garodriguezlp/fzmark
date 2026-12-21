@@ -16,7 +16,6 @@ public final class FzmarkCli {
       }
       throw ex;
     });
-    commandLine.setExitCodeExceptionMapper(ex -> ExitCodes.USAGE);
     return commandLine;
   }
 }

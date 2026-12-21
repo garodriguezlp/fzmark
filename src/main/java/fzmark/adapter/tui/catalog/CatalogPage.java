@@ -113,6 +113,10 @@ public final class CatalogPage implements Page {
   }
 
   private void refreshResults() {
+    refreshResults(false);
+  }
+
+  private void refreshResults(boolean resetOnMiss) {
     if (catalog == null) {
       results = List.of();
       return;
@@ -129,15 +133,20 @@ public final class CatalogPage implements Page {
     }
     // Keep the old position (nearest sensible row) when the selection disappeared by deletion;
     // a new query starts at the best match.
-    selectedIndex = found >= 0 ? found : Math.min(selectedIndex, Math.max(0, results.size() - 1));
+    if (found >= 0) {
+      selectedIndex = found;
+    } else if (resetOnMiss) {
+      selectedIndex = 0;
+      scrollTop = 0;
+    } else {
+      selectedIndex = Math.min(selectedIndex, Math.max(0, results.size() - 1));
+    }
     rememberSelection();
   }
 
+  /** Keeps the selected bookmark while it still matches; otherwise selects the first match. */
   private void filterChanged() {
-    selectedKey = null;
-    selectedIndex = 0;
-    scrollTop = 0;
-    refreshResults();
+    refreshResults(true);
   }
 
   private void rememberSelection() {
@@ -327,12 +336,22 @@ public final class CatalogPage implements Page {
             Styles.MATCH).line()));
     String url = bookmark.url();
     List<DisplayText.Piece> rows = DisplayText.wrap(url, 0, url.length(), valueWidth);
+    boolean[] shownUrl = new boolean[url.length() + 1];
     for (int i = 0; i < Math.min(rows.size(), PREVIEW_URL_LINES); i++) {
       DisplayText.Piece row = rows.get(i);
       List<DisplayText.Piece> pieces = i == PREVIEW_URL_LINES - 1 && rows.size() > PREVIEW_URL_LINES
           ? DisplayText.middle(url, row.start(), url.length(), valueWidth) : List.of(row);
+      for (DisplayText.Piece piece : pieces) {
+        if (!piece.ellipsis()) {
+          java.util.Arrays.fill(shownUrl, piece.start(), piece.end(), true);
+        }
+      }
       lines.add(labelled(i == 0 ? "URL" : "", label).pieces(url, pieces,
           offset -> result.highlights().isMatched(FieldRef.URL, offset), Styles.PLAIN,
+          Styles.MATCH).line());
+    }
+    if (hiddenUrlMatch(url, shownUrl, result)) {
+      lines.add(labelled("", label).raw("match in the omitted part of the URL (see details)",
           Styles.MATCH).line());
     }
     if (!bookmark.tags().isEmpty()) {
@@ -355,6 +374,15 @@ public final class CatalogPage implements Page {
       lines.add(tags.line());
     }
     return lines;
+  }
+
+  private static boolean hiddenUrlMatch(String url, boolean[] shown, SearchResult result) {
+    for (int offset = 0; offset < url.length(); offset++) {
+      if (!shown[offset] && result.highlights().isMatched(FieldRef.URL, offset)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static SpanBuilder labelled(String label, int width) {

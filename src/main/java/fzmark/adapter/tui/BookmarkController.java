@@ -140,7 +140,7 @@ final class BookmarkController {
     shell.runInBackground(platformWorker, () -> service.open(bookmark), result -> {
       report(result);
       if (result.succeeded() && exitOnOpen) {
-        shell.quit();
+        shell.requestQuit();
       }
     });
   }
@@ -165,7 +165,8 @@ final class BookmarkController {
       shell.status(StatusKind.ERROR, notWritableMessage());
       return;
     }
-    shell.open(EditorPage.add(base.get().knownTags(), this::saveFromEditor));
+    shell.open(EditorPage.add(base.get().knownTags(), this::saveFromEditor)
+        .openedFrom(base.get()));
   }
 
   void edit() {
@@ -178,7 +179,8 @@ final class BookmarkController {
       shell.status(StatusKind.ERROR, notWritableMessage());
       return;
     }
-    shell.open(EditorPage.edit(selected.get(), base.get().knownTags(), this::saveFromEditor));
+    shell.open(EditorPage.edit(selected.get(), base.get().knownTags(), this::saveFromEditor)
+        .openedFrom(base.get()));
   }
 
   private void saveFromEditor(BookmarkDraft draft) {
@@ -190,7 +192,9 @@ final class BookmarkController {
       editor.saveFailed(null, notWritableMessage());
       return;
     }
-    Catalog snapshot = base.get();
+    // Bind the save to the snapshot the form was opened from, so a reload that finished while
+    // the form was open cannot rebase the draft onto newer bytes and overwrite them.
+    Catalog snapshot = editor.snapshot().orElse(base.get());
     Optional<BookmarkKey> original = editor.original();
     loadGeneration++;
     shell.runInBackground(storeWorker, () -> original.isPresent()
@@ -213,14 +217,16 @@ final class BookmarkController {
           () -> {
             shell.closePage(editor);
             catalog.catalog().ifPresent(current -> shell.open(EditorPage.edit(
-                duplicate.existing(), current.knownTags(), this::saveFromEditor)));
+                duplicate.existing(), current.knownTags(), this::saveFromEditor)
+                .openedFrom(current)));
           });
     } else if (result instanceof MutationResult.NotFound) {
       editor.saveFailed(null,
           "This bookmark no longer exists. Press Esc, then Ctrl+R to reload.");
     } else if (result instanceof MutationResult.Conflict conflict) {
-      editor.saveFailed(null, conflict.message()
-          + " Your draft is kept; Ctrl+R reloads, then F2 saves again.");
+      editor.saveFailed(null, conflict.message() + " Your draft is kept, but it cannot be saved "
+          + "over the newer file: copy what you need, press Esc and confirm to discard the form, "
+          + "reload with Ctrl+R, then reopen it.");
     } else if (result instanceof MutationResult.Failed failed) {
       editor.saveFailed(null, "Not saved: " + failed.message());
     }

@@ -1,8 +1,11 @@
 package fzmark.adapter.storage;
 
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.util.DefaultIndenter;
 import com.fasterxml.jackson.core.util.DefaultPrettyPrinter;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
@@ -11,6 +14,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import fzmark.application.port.StoreException;
 import fzmark.domain.bookmark.Bookmark;
 import fzmark.domain.bookmark.InvalidBookmarkException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -30,7 +39,9 @@ final class BookmarkDocument {
   static final String EMPTY = "{\n  \"version\" : 1,\n  \"bookmarks\" : [ ]\n}\n";
   private static final Set<String> ROOT_FIELDS = Set.of("version", "bookmarks");
   private static final Set<String> BOOKMARK_FIELDS = Set.of("url", "name", "tags");
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = new ObjectMapper(
+      JsonFactory.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build())
+      .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
   private static final ObjectWriter WRITER = MAPPER.writer(new DefaultPrettyPrinter()
       .withObjectIndenter(new DefaultIndenter("  ", "\n"))
       .withArrayIndenter(new DefaultIndenter("  ", "\n")));
@@ -50,9 +61,19 @@ final class BookmarkDocument {
   private BookmarkDocument() {}
 
   static Parsed parse(byte[] bytes) throws StoreException {
+    String text;
+    try {
+      text = StandardCharsets.UTF_8.newDecoder()
+          .onMalformedInput(CodingErrorAction.REPORT)
+          .onUnmappableCharacter(CodingErrorAction.REPORT)
+          .decode(ByteBuffer.wrap(bytes)).toString();
+    } catch (CharacterCodingException ex) {
+      throw new StoreException(StoreException.Kind.MALFORMED,
+          "The bookmark file is not valid UTF-8.");
+    }
     JsonNode root;
     try {
-      root = MAPPER.readTree(new String(bytes, StandardCharsets.UTF_8));
+      root = MAPPER.readTree(text);
     } catch (JsonProcessingException ex) {
       String where = ex.getLocation() == null ? ""
           : " at line " + ex.getLocation().getLineNr() + ", column "

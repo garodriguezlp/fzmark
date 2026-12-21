@@ -42,6 +42,24 @@ public final class WebUrl {
     if (host(uri).isEmpty()) {
       throw invalid("must include a host");
     }
+    if (uri.getHost() == null && !validRegistryAuthority(authority)) {
+      throw invalid("must have a numeric port after the host");
+    }
+  }
+
+  /** Registry-based authorities keep internal names; only an optional numeric port is checked. */
+  private static boolean validRegistryAuthority(String authority) {
+    if (authority.startsWith("[")) {
+      int end = authority.indexOf(']');
+      return end > 0 && validPort(authority.substring(end + 1));
+    }
+    int colon = authority.indexOf(':');
+    return colon < 0 || validPort(authority.substring(colon));
+  }
+
+  private static boolean validPort(String suffix) {
+    return suffix.isEmpty() || (suffix.startsWith(":")
+        && suffix.substring(1).chars().allMatch(c -> c >= '0' && c <= '9'));
   }
 
   /** The host as written (without port), derived for display and sorting only. */

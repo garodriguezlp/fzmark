@@ -58,6 +58,11 @@ public interface Page {
     return Optional.empty();
   }
 
+  /** Whether an operation that may already have committed is pending, so leaving must wait. */
+  default boolean busy() {
+    return false;
+  }
+
   /** The bookmark commands act on, if any. */
   default Optional<Bookmark> selection() {
     return Optional.empty();

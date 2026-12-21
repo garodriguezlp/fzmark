@@ -31,16 +31,21 @@ public interface ProcessRunner {
         }
         builder.environment().putAll(environment);
         Process process = builder.start();
-        if (stdin != null) {
-          try (var input = process.getOutputStream()) {
-            input.write(stdin);
-          }
-        }
+        java.util.concurrent.CompletableFuture<Void> delivery = stdin == null
+            ? java.util.concurrent.CompletableFuture.completedFuture(null)
+            : deliver(process, stdin);
         if (waitMillis <= 0) {
           return null;
         }
-        return process.waitFor(waitMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
-            ? process.exitValue() : null;
+        if (process.waitFor(waitMillis, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+          return process.exitValue();
+        }
+        if (!delivery.isDone()) {
+          // The child is not reading its input: stop it so it cannot block later actions.
+          process.destroyForcibly();
+          throw new IOException("The helper process did not accept its input in time.");
+        }
+        return null;
       }
 
       @Override
@@ -51,6 +56,24 @@ public interface ProcessRunner {
         return builder.start().waitFor();
       }
     };
+  }
+
+  /** Feeds stdin on a daemon thread so a non-reading child cannot stall the caller. */
+  private static java.util.concurrent.CompletableFuture<Void> deliver(Process process,
+      byte[] stdin) {
+    java.util.concurrent.CompletableFuture<Void> done = new java.util.concurrent.CompletableFuture<>();
+    Thread writer = new Thread(() -> {
+      try (var input = process.getOutputStream()) {
+        input.write(stdin);
+      } catch (IOException ex) {
+        // The child exited or was destroyed; its exit code reports the outcome.
+      } finally {
+        done.complete(null);
+      }
+    }, "fzmark-process-input");
+    writer.setDaemon(true);
+    writer.start();
+    return done;
   }
 
   private static java.io.File nullDevice() {

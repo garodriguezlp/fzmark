@@ -148,9 +148,22 @@ public final class Fzmark {
         }
       }
 
+      private boolean isTerminal() {
+        java.io.Console console = System.console();
+        if (console == null) {
+          return false;
+        }
+        try {
+          // Console.isTerminal() exists from JDK 22; earlier runtimes return null for redirects.
+          return (boolean) java.io.Console.class.getMethod("isTerminal").invoke(console);
+        } catch (ReflectiveOperationException | RuntimeException ex) {
+          return true;
+        }
+      }
+
       @Override
       public boolean interactive() {
-        return System.console() != null;
+        return isTerminal();
       }
     };
   }

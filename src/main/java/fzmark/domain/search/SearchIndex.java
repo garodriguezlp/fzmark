@@ -2,7 +2,9 @@ package fzmark.domain.search;
 
 import fzmark.domain.bookmark.Bookmark;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -38,11 +40,16 @@ public final class SearchIndex {
     for (Entry entry : entries) {
       entry.match(query).ifPresent(results::add);
     }
-    results.sort(sort.resultOrder(!query.isEmpty()));
+    Map<Bookmark, SortMode.SortKeys> keys = new IdentityHashMap<>();
+    for (Entry entry : entries) {
+      keys.put(entry.bookmark(), entry.sortKeys());
+    }
+    results.sort(sort.resultOrder(!query.isEmpty(), result -> keys.get(result.bookmark())));
     return List.copyOf(results);
   }
 
-  private record Entry(Bookmark bookmark, List<FieldRef> fields, List<FoldedText> texts) {
+  private record Entry(Bookmark bookmark, List<FieldRef> fields, List<FoldedText> texts,
+      SortMode.SortKeys sortKeys) {
     static Entry of(Bookmark bookmark) {
       List<FieldRef> fields = new ArrayList<>();
       List<FoldedText> texts = new ArrayList<>();
@@ -56,7 +63,8 @@ public final class SearchIndex {
         fields.add(FieldRef.tag(i));
         texts.add(FoldedText.of(bookmark.tags().get(i)));
       }
-      return new Entry(bookmark, List.copyOf(fields), List.copyOf(texts));
+      return new Entry(bookmark, List.copyOf(fields), List.copyOf(texts),
+          SortMode.SortKeys.of(bookmark));
     }
 
     Optional<SearchResult> match(Query query) {
